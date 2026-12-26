@@ -3,9 +3,7 @@
 #include "request.hpp"
 #include <memory>
 #include <vector>
-#include <thread>
 #include <mutex>
-#include <condition_variable>
 #include <functional>
 #include <atomic>
 
@@ -16,10 +14,7 @@ public:
     using RequestProcessor = std::function<std::shared_ptr<Request>(const Request&)>;
     using CompletionCallback = std::function<void(const Request&, const RequestResult&)>;
     
-    explicit Scheduler(size_t max_concurrent_requests = 5, 
-                      std::chrono::milliseconds interval = std::chrono::milliseconds(100));
-    
-    ~Scheduler();
+    explicit Scheduler(size_t max_concurrent_requests = 5);
     
     // Configuration
     void set_max_concurrent_requests(size_t max);
@@ -34,10 +29,14 @@ public:
     void cancel_all_requests();
     
     // Control
-    void start();
-    void stop();
-    void pause();
-    void resume();
+    void tick(uint64_t now_ms);
+    void process_requests(uint64_t now_ms);
+    
+    // For testing
+    void set_running(bool running) { running_ = running; }
+    
+    // Destructor
+    ~Scheduler() = default;
     
     // Status
     bool is_running() const;
@@ -61,8 +60,11 @@ public:
 private:
     struct RequestEntry {
         Request request;
-        std::shared_ptr<std::thread> thread;
-        std::chrono::steady_clock::time_point started_at;
+        mutable std::chrono::steady_clock::time_point started_at;
+        
+        bool operator==(const RequestEntry& other) const {
+            return request.address == other.request.address;
+        }
     };
     
     std::vector<RequestEntry> request_queue_;
@@ -71,26 +73,19 @@ private:
     std::vector<Request> failed_requests_;
     
     mutable std::mutex queue_mutex_;
-    std::condition_variable queue_cv_;
-    std::condition_variable processing_cv_;
+    uint64_t last_tick_time_ms_ = 0;
     
     RequestProcessor request_processor_;
     CompletionCallback completion_callback_;
     
     size_t max_concurrent_requests_;
-    std::chrono::milliseconds interval_;
-    std::atomic<bool> running_;
-    std::atomic<bool> paused_;
-    std::atomic<bool> should_stop_;
-    
-    // Worker thread
-    std::thread worker_thread_;
+    bool running_ = false;
+    bool paused_ = false;
     
     // Private methods
-    void worker_loop();
-    void process_next_request();
+    void process_next_request(uint64_t now_ms);
     void complete_request(const RequestEntry& entry, const RequestResult& result);
-    void cleanup_completed_threads();
+    void complete_request_unlocked(const RequestEntry& entry, const RequestResult& result);
     
     RequestEntry* find_request_in_queue(uint16_t address);
     RequestEntry* find_request_in_executing(uint16_t address);

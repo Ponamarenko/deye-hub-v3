@@ -9,10 +9,13 @@ namespace deye {
 class RescanPolicy {
 public:
     struct Config {
-        std::chrono::seconds initial_delay = std::chrono::seconds(30);
-        std::chrono::seconds max_delay = std::chrono::seconds(3600);
-        double backoff_multiplier = 1.5;
-        uint32_t max_attempts = 10;
+        std::chrono::seconds initial_delay;
+        std::chrono::seconds max_delay;
+        double backoff_multiplier;
+        uint32_t max_attempts;
+        
+        Config() : initial_delay(std::chrono::seconds(30)), max_delay(std::chrono::seconds(3600)),
+                   backoff_multiplier(1.5), max_attempts(10) {}
     };
     
     explicit RescanPolicy(const Config& config = Config());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,6 +43,11 @@ public:
     uint32_t get_frames_sent() const;
     std::vector<std::string> get_scenarios() const;
     
+    // Safe field access with memcpy for ASan/UBsan
+    void get_frames_received_safe(uint32_t* output) const;
+    void get_frames_sent_safe(uint32_t* output) const;
+    void get_scenario_count_safe(uint32_t* output) const;
+    
 private:
     struct Scenario {
         std::string name;
@@ -60,13 +66,16 @@ private:
     uint32_t frames_received_;
     uint32_t frames_sent_;
     
-    // Private implementation
-    class Impl;
-    std::unique_ptr<Impl> impl_;
+    // Private implementation - forward declaration removed to avoid incomplete type
+    void* impl_;
     
     void handle_frame(const std::vector<uint8_t>& frame);
     void send_frame(const std::vector<uint8_t>& frame);
     void log(const std::string& message);
+    
+    // Validation helpers
+    void validate_frame(const std::vector<uint8_t>& frame) const;
+    void validate_scenario_name(const std::string& name) const;
 };
 
 } // namespace deye

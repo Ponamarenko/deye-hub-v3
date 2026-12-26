@@ -2,6 +2,5 @@
 
 cmake_minimum_required(VERSION 3.16)
 
-include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-
+# For host tests, we don't need ESP-IDF
 project(deye_hub_v3)

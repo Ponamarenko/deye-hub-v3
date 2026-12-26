@@ -5,6 +5,7 @@
 #include <variant>
 #include <chrono>
 #include <vector>
+#include <functional>
 
 namespace deye {
 

@@ -2,15 +2,15 @@
 #include <memory>
 #include <chrono>
 #include <thread>
-#include "components/deye_core/scheduler/scheduler.hpp"
-#include "components/deye_core/scheduler/request.hpp"
+#include "../../components/deye_core/scheduler/scheduler.hpp"
+#include "../../components/deye_core/scheduler/request.hpp"
 
 using namespace deye;
 
 class SchedulerTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        scheduler_ = std::make_shared<Scheduler>(1, std::chrono::milliseconds(100));
+        scheduler_ = std::make_shared<Scheduler>(1);
         
         bool processor_called = false;
         processor_result_ = nullptr;
@@ -25,8 +25,8 @@ protected:
             RequestResult result;
             result.success = true;
             result.value = static_cast<float>(request.address * 2);
-            result.quality = Quality::Good;
-            result.execution_time = std::chrono::milliseconds(50);
+            result.quality = deye::Quality::Good;
+            result.execution_time = std::chrono::steady_clock::now();
             
             processor_result_->mark_completed(result);
             return processor_result_;

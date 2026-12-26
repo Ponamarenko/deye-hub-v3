@@ -21,6 +21,8 @@ struct RegisterValue {
     std::chrono::steady_clock::time_point timestamp;
     std::string description;
     
+    RegisterValue() : address(0), quality(Quality::NotAvailable) {}
+    
     RegisterValue(uint16_t addr, std::variant<float, uint32_t, bool> val, 
                   Quality qual = Quality::Good, const std::string& desc = "")
         : address(addr), value(val), quality(qual), timestamp(std::chrono::steady_clock::now()), 
@@ -48,6 +50,8 @@ struct RegisterMetadata {
     float scale;
     std::string description;
     bool is_readonly;
+    
+    RegisterMetadata() : address(0), scale(1.0f), is_readonly(true) {}
     
     RegisterMetadata(uint16_t addr, const std::string& n, const std::string& u, 
                     float s, const std::string& desc, bool readonly = true)

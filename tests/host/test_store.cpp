@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <chrono>
-#include "components/deye_core/store/store.hpp"
-#include "components/deye_core/store/register_value.hpp"
+#include "../../components/deye_core/store/store.hpp"
+#include "../../components/deye_core/store/register_value.hpp"
 
 using namespace deye;
 

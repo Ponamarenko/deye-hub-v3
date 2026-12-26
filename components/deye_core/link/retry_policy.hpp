@@ -9,11 +9,15 @@ namespace deye {
 class RetryPolicy {
 public:
     struct Config {
-        uint32_t max_retries = 3;
-        std::chrono::milliseconds base_delay = std::chrono::milliseconds(1000);
-        std::chrono::milliseconds max_delay = std::chrono::milliseconds(30000);
-        double jitter_factor = 0.1;
-        uint32_t backoff_multiplier = 2;
+        uint32_t max_retries;
+        std::chrono::milliseconds base_delay;
+        std::chrono::milliseconds max_delay;
+        double jitter_factor;
+        uint32_t backoff_multiplier;
+        
+        Config() : max_retries(3), base_delay(std::chrono::milliseconds(1000)),
+                   max_delay(std::chrono::milliseconds(30000)), jitter_factor(0.1),
+                   backoff_multiplier(2) {}
     };
     
     explicit RetryPolicy(const Config& config = Config());

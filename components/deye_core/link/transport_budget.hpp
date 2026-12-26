@@ -9,12 +9,16 @@ namespace deye {
 class TransportBudget {
 public:
     struct Limits {
-        uint32_t max_bytes_per_minute = 1024;      // 1KB/min
-        uint32_t max_bytes_per_hour = 1024 * 60;   // 60KB/hour
-        uint32_t max_bytes_per_day = 1024 * 60 * 24; // 1.44MB/day
-        uint32_t max_requests_per_minute = 10;
-        uint32_t max_requests_per_hour = 600;
-        uint32_t max_requests_per_day = 14400;
+        uint32_t max_bytes_per_minute;      // 1KB/min
+        uint32_t max_bytes_per_hour;       // 60KB/hour
+        uint32_t max_bytes_per_day;        // 1.44MB/day
+        uint32_t max_requests_per_minute;
+        uint32_t max_requests_per_hour;
+        uint32_t max_requests_per_day;
+        
+        Limits() : max_bytes_per_minute(1024), max_bytes_per_hour(1024 * 60),
+                  max_bytes_per_day(1024 * 60 * 24), max_requests_per_minute(10),
+                  max_requests_per_hour(600), max_requests_per_day(14400) {}
     };
     
     struct Usage {

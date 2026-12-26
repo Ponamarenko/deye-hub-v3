@@ -4,6 +4,8 @@
 #include <string>
 #include <chrono>
 #include <variant>
+#include <functional>
+#include "../store/register_value.hpp"
 #include <memory>
 
 namespace deye {
@@ -26,9 +28,14 @@ enum class RequestStatus {
 struct RequestResult {
     bool success;
     std::variant<float, uint32_t, bool> value;
-    Quality quality;
+    deye::Quality quality;
     std::string error_message;
     std::chrono::steady_clock::time_point execution_time;
+    
+    template<typename T>
+    T get_value() const {
+        return std::get<T>(value);
+    }
 };
 
 struct Request {
@@ -38,6 +45,7 @@ struct Request {
     std::chrono::steady_clock::time_point created_at;
     std::chrono::steady_clock::time_point executed_at;
     std::chrono::steady_clock::time_point completed_at;
+    RequestResult result;
     uint32_t retry_count;
     std::string description;
     
@@ -55,6 +63,8 @@ struct Request {
     bool is_completed() const;
     bool is_failed() const;
     bool is_cancelled() const;
+    
+    const RequestResult& get_result() const;
     
     std::chrono::milliseconds get_execution_time() const;
     std::chrono::milliseconds get_total_time() const;

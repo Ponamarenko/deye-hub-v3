@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <chrono>
-#include "components/deye_core/link/link_fsm.hpp"
-#include "components/deye_core/link/retry_policy.hpp"
+#include "../../components/deye_core/link/link_fsm.hpp"
+#include "../../components/deye_core/link/retry_policy.hpp"
 
 using namespace deye;
 

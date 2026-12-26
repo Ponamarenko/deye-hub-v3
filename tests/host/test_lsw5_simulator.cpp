@@ -2,7 +2,7 @@
 #include <memory>
 #include <chrono>
 #include <thread>
-#include "sim/lsw5_simulator.hpp"
+#include "../../sim/lsw5_simulator.hpp"
 
 using namespace deye;
 
