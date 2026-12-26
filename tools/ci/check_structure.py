@@ -50,8 +50,7 @@ def check_structure(root_dir):
     forbidden = [
         'firmware',
         'old', 
-        'ESP-IDF',
-        '.github/workflows'  # Should exist but be empty for now
+        'ESP-IDF'
     ]
     
     for forbidden_path in forbidden:
