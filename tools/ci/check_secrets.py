@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""
+Check for secrets, serial numbers, IP addresses, MAC addresses in code.
+"""
+
+import os
+import re
+import sys
+from pathlib import Path
+
+def find_secrets(root_dir):
+    """Find potential secrets in the codebase."""
+    issues = []
+    
+    # Patterns to check for
+    patterns = {
+        'serial_numbers': r'\b[0-9]{10}\b',
+        'ip_addresses': r'\b192\.168\.\d{1,3}\.\d{1,3}\b',
+        'mac_addresses': r'([0-9A-F]{2}:){5}[0-9A-F]{2}',
+        'potential_secrets': r'\b(sk-|pk-|token-|secret-|key-)[a-zA-Z0-9+/]{20,}\b',
+    }
+    
+    # Files to check (exclude binary and generated files)
+    exclude_dirs = {'.git', 'build', 'node_modules', '__pycache__'}
+    exclude_extensions = {'.bin', '.elf', '.map', '.png', '.jpg', '.pdf', '.zip', '.gz'}
+    
+    for root, dirs, files in os.walk(root_dir):
+        # Remove excluded directories
+        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+        
+        for file in files:
+            if any(file.endswith(ext) for ext in exclude_extensions):
+                continue
+                
+            file_path = Path(root) / file
+            try:
+                with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+                    content = f.read()
+                    
+                for category, pattern in patterns.items():
+                    matches = re.findall(pattern, content, re.IGNORECASE)
+                    if matches:
+                        issues.append({
+                            'file': str(file_path),
+                            'category': category,
+                            'matches': matches,
+                            'line': None  # Would need line-by-line parsing for exact lines
+                        })
+                        
+            except Exception as e:
+                issues.append({
+                    'file': str(file_path),
+                    'category': 'read_error',
+                    'matches': [str(e)],
+                    'line': None
+                })
+    
+    return issues
+
+def main():
+    root_dir = Path(__file__).parent.parent.parent  # Go to project root
+    
+    print("🔍 Checking for secrets in codebase...")
+    issues = find_secrets(root_dir)
+    
+    if issues:
+        print("❌ Found potential secrets:")
+        for issue in issues:
+            print(f"  📁 {issue['file']}")
+            print(f"     🏷️  {issue['category']}: {len(issue['matches'])} matches")
+            if issue['matches']:
+                print(f"     📋 Examples: {issue['matches'][:3]}")
+        print(f"\n🚨 Total issues: {len(issues)}")
+        return 1
+    else:
+        print("✅ No secrets found")
+        return 0
+
+if __name__ == '__main__':
+    sys.exit(main())

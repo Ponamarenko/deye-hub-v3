@@ -1,0 +1,84 @@
+# Build directories
+build/
+*.elf
+*.bin
+*.map
+
+# ESP-IDF specific
+sdkconfig
+sdkconfig.old
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.log
+*.bak
+
+# Test outputs
+test_outputs/
+test_results/
+
+# CI temporary files
+ci_temp/
+temp/
+
+# Binary files that might be accidentally committed
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.pdf
+*.zip
+*.tar
+*.gz
+
+# Large data files
+*.sqlite
+*.db
+*.jsonl
+
+# Local configuration
+local_config.json
+user_settings.json
+
+# Debug files
+*.dmp
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.obj
+*.o
+*.so
+*.dylib
+
+# Package managers
+node_modules/
+venv/
+env/
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
