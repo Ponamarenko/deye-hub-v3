@@ -11,17 +11,20 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+
 jobs:
   validate-tag:
     runs-on: ubuntu-latest
-    
+
     outputs:
       version: ${{ steps.check.outputs.version }}
       is_pre_release: ${{ steps.check.outputs.is_pre_release }}
-      
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Check tag matches version.txt
       id: check
       run: |
@@ -30,104 +33,67 @@ jobs:
         else
           VERSION="${{ github.ref_name }}"
         fi
-        
+
         echo "version=$VERSION" >> $GITHUB_OUTPUT
         echo "is_pre_release=${{ contains(VERSION, '-') }}" >> $GITHUB_OUTPUT
-        
-        # Validate version format
-        if [[ ! $VERSION =~ ^v3\.[0-9]+\.[0-9]+(-dev\.[0-9]+|-rc\.[0-9]+)?$ ]]; then
-          echo "❌ Invalid version format: $VERSION"
+
+        if [[ ! "$VERSION" =~ ^v3\.[0-9]+\.[0-9]+(-dev\.[0-9]+|-rc\.[0-9]+)?$ ]]; then
+          echo "Invalid version format: $VERSION"
           exit 1
         fi
-        
-        # Check version matches version.txt
+
         VERSION_FILE=$(cat version.txt)
         if [ "$VERSION" != "$VERSION_FILE" ]; then
-          echo "❌ Tag '$VERSION' doesn't match version.txt '$VERSION_FILE'"
+          echo "Tag '$VERSION' does not match version.txt '$VERSION_FILE'"
           exit 1
         fi
-        
-        echo "✅ Version validation passed: $VERSION"
+
+        echo "Version validation passed: $VERSION"
+
+    - name: Run CI checks
+      run: |
+        python tools/ci/run_all.py
+        python tools/ci/selftest.py
+
+    - name: Build and run hardened host tests
+      run: |
+        sudo apt-get update && sudo apt-get install -y libgtest-dev
+        cmake -S tests/host -B build/host \
+          -DCMAKE_CXX_FLAGS="-std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+        cmake --build build/host -j4
+        ctest --test-dir build/host --output-on-failure
 
   build-release:
     runs-on: ubuntu-latest
     needs: validate-tag
-    
+
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Set up ESP-IDF
-      uses: espressif/esp-idf-setup@v1.3
-      with:
-        idf-version: 'release/v5.1'
-        
-    - name: Install ESP-IDF dependencies
-      run: |
-        . $HOME/esp/esp-idf/export.sh
-        idf.py --version
-    
-    - name: Build main application
-      run: |
-        . $HOME/esp/esp-idf/export.sh
-        idf.py build
-      working-directory: main
-    
-    - name: Generate artifacts
+
+    - name: Generate source archive and checksums
       run: |
         mkdir -p release
-        
-        # Copy main binary
-        cp build/deye_hub_v3.bin release/deye-hub-v3-${{ needs.validate-tag.outputs.version }}.bin
-        
-        # Generate SHA256SUMS
-        cd release
-        sha256sum *.bin > SHA256SUMS.txt
-        cd ..
-        
-        # Create flash instructions
-        cat > release/FLASH_RU.md << 'EOF'
-# Deye Hub v3 - Инструкция по прошивке
+        VERSION="${{ needs.validate-tag.outputs.version }}"
+        git archive --format=tar.gz --prefix="deye-hub-v3-${VERSION}/" HEAD \
+          -o "release/deye-hub-v3-${VERSION}-src.tar.gz"
+        (cd release && sha256sum *.tar.gz > SHA256SUMS.txt)
+        cat > release/RELEASE_NOTES_RU.md <<'EOF'
+        # Deye Hub v3 - исходный код
 
-## Требования
+        Версия: ${{ needs.validate-tag.outputs.version }}
 
-- ESP32-S3 SuperMini (4MB Flash)
-- USB кабель
-- Python 3.8+
-- esptool: `pip install esptool`
+        Образ для ESP32-S3 отсутствует, реализация ведётся на этапе M0.
+        Установка прошивки на устройство не выполняется.
 
-## Прошивка через USB
+        Файлы:
+        - deye-hub-v3-${{ needs.validate-tag.outputs.version }}-src.tar.gz - архив исходного кода
+        - SHA256SUMS.txt - контрольные суммы
 
-### 1. Стирание flash
-```bash
-esptool.py --chip esp32s3 erase_flash
-```
+        Проверки: хост-тесты с ASan/UBSan, проверки структуры, секретов и версии.
+        EOF
 
-### 2. Прошивка
-```bash
-esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash \
-    0x0 deye-hub-v3-${{ needs.validate-tag.outputs.version }}.bin
-```
-
-### 3. Проверка
-```bash
-esptool.py --chip esp32s3 -p /dev/ttyUSB0 verify_flash \
-    0x0 deye-hub-v3-${{ needs.validate-tag.outputs.version }}.bin
-```
-
-## Откат на 1.7.5
-
-В случае проблем используйте прошивку версии 1.7.5:
-https://github.com/Ponamarenko/deye-hub/releases/tag/v1.7.5-firmware
-
-## Примечания
-
-- Адрес прошивки: 0x0
-- Размер образа: ~1MB
-- Версия: ${{ needs.validate-tag.outputs.version }}
-EOF
-    
     - name: Upload artifacts
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
         name: release-artifacts
         path: release/
@@ -135,47 +101,41 @@ EOF
   create-release:
     runs-on: ubuntu-latest
     needs: [validate-tag, build-release]
-    
+
     if: needs.validate-tag.outputs.is_pre_release == 'true'
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Download artifacts
-      uses: actions/download-artifact@v3
+      uses: actions/download-artifact@v4
       with:
         name: release-artifacts
         path: release/
-    
+
     - name: Create GitHub Release
-      uses: softprops/action-gh-release@v1
+      uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ needs.validate-tag.outputs.version }}
         name: Deye Hub ${{ needs.validate-tag.outputs.version }}
         body: |
           ## Release Notes
-          
+
           Версия: ${{ needs.validate-tag.outputs.version }}
-          
+          Тип: pre-release (приёмка на железе не выполнена)
+
           ### Файлы релиза:
-          - `deye-hub-v3-${{ needs.validate-tag.outputs.version }}.bin` - Основной образ
-          - `SHA256SUMS.txt` - Контрольные суммы
-          - `FLASH_RU.md` - Инструкция по прошивке
-          
-          ### Особенности:
-          - Bootstrap stage
-          - Нет образа для платы (только структура)
-          
-          ### Откат:
-          В случае проблем используйте версию 1.7.5: https://github.com/Ponamarenko/deye-hub/releases/tag/v1.7.5-firmware
-          
+          - `deye-hub-v3-${{ needs.validate-tag.outputs.version }}-src.tar.gz` - архив исходного кода
+          - `SHA256SUMS.txt` - контрольные суммы
+          - `RELEASE_NOTES_RU.md` - примечания на русском
+
+          ### Ограничения:
+          - Образ прошивки не публикуется до завершения M1 и зелёного CI
+          - Запись в инвертор, MQTT, Home Assistant, BLE, RS485 и история не реализованы
+
           ---
-          *🤖 Generated by GitHub Actions*
+          Generated by GitHub Actions
         files: release/*
         draft: false
         prerelease: true
         generate_release_notes: false
-    
-    - name: Upload release artifacts
-      run: |
-        echo "Release created successfully with artifacts"
