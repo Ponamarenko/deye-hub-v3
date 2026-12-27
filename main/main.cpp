@@ -6,11 +6,11 @@
 #include "esp_log.h"
 #include "esp_system.h"
 
-#include "deye_core/scheduler/scheduler.hpp"
-#include "deye_core/store/store.hpp"
-#include "deye_core/link/solarman_v5_link.hpp"
-#include "deye_core/link/retry_policy.hpp"
-#include "deye_core/link/transport_budget.hpp"
+#include "scheduler/scheduler.hpp"
+#include "store/store.hpp"
+#include "link/solarman_v5_link.hpp"
+#include "link/retry_policy.hpp"
+#include "link/transport_budget.hpp"
 
 namespace {
 constexpr const char* kTag = "deye_hub_v3";
@@ -38,8 +38,8 @@ extern "C" void app_main(void) {
         now_ms += 1000;
         ++ticks;
         if ((ticks % 30U) == 0U) {
-            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " scheduled=%zu",
-                     ticks, scheduler.get_request_count());
+            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu",
+                     ticks, scheduler.get_pending_requests_count());
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
