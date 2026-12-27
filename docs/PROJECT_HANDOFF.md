@@ -100,6 +100,40 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 
 ## Work Log
 
+- **2026-12-27** — M0.4 release candidate on branch `feat/protocol-and-rakes` (commit `2686c0d`),
+  not merged to `main` (owner «принято» required):
+  * Replaced `AGENTS.md` with owner-provided version; kept current branch `feat/protocol-and-rakes`
+    tracking `origin/main`.
+  * `components/deye_core/protocol/v5.{hpp,cpp}`: shared Solarman V5 codec ported byte-for-byte
+    from `v1.7.5-firmware` (0xA5 start, 0x15 end, ctrl 0x4510/0x1510 LE, 15/14 service bytes,
+    checksum sum[1..payload], CRC16 poly 0xA001, seq/SN validation, declared length +/-1
+    tolerance); deleted `0xAA 0x55 … 0x0D 0x0A` framing artifacts.
+  * `SolarmanV5Link`: real V5 codec + `IByteStream*` (`set_stream`); `send_frame` returns error
+    `"No stream connected"` when no stream connected; test added.
+  * `sim/lsw5_simulator.cpp`: default scenarios built with real V5 frames via `v5::build_request`
+    / `v5::build_response`.
+  * `registers/registers.csv` (65 entries, `lp1`): confidence levels, PV3 on `0x71`/`0x72`/`0xBC`,
+    `grid_import_total` as single combined entry (`0x4E` low + `0x50` high), explicit scales,
+    no auto/heuristic scale markers.
+  * `tools/gen_registers.py`: generates `core/generated/registers_gen.h` from CSV (no dynamic
+    memory, no ESP-IDF dep).
+  * `tests/host/test_register_map.cpp`: rewritten on CSV/fixtures (no duplicates per profile,
+    PV3 present, single total import, confidence explicit+known, critical registers confirmed,
+    no scale heuristics, store snapshot roundtrip).
+  * `tools/ci/check_rakes.py`: R1-R22 CI checks + `tools/ci/fixtures/bad/` bad fixtures +
+    `--selftest` proving each rule fails on its bad fixture; wired into `tools/ci/run_all.py`.
+  * `check_secrets.py`: skips bad fixtures intentionally containing suspicious literals.
+  * `.github/workflows/release.yml`: `make_latest: false`, `needs: [validate-tag,
+    build-release]`, `SHA256SUMS.txt`, `RELEASE_NOTES_RU.md`.
+  * ESP-IDF test firmware skeleton: root `CMakeLists.txt` (ESP-IDF project.cmake), `main/`,
+    `components/{deye_core,deye_hal,deye_services}` `CMakeLists.txt` with per-source hardened
+    flags (`-Wall -Wextra -Werror -fno-exceptions -fno-rtti`), `version.txt` = `v3.0.0-dev.1`.
+  * Updated `docs/PROJECT_HANDOFF.md`.
+  * Verified: 13/13 host tests (107 GTest cases, ASan/UBSan) pass; `run_all.py`,
+    `selftest.py`, `check_rakes.py --selftest` all green.
+  * Branch pushed to `origin/feat/protocol-and-rakes`; PR to `main` opened; awaiting owner
+    «принято» before merge.
+
 - **2026-12-27** — Completed host-verified core and SolarmanV5 link skeleton:
   fixed `RequestResult::execution_time_ms` and `mark_*`/`now_ms` mismatches in `Scheduler`,
   fixed relative include in `solarman_v5_link.hpp`, added `Config`/`Limits` constructors,
