@@ -108,3 +108,8 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
   fixed simulator `running_` state and destructor callback use-after-free (ASan),
   aligned retry jitter expectations, registered all 13 suites in CTest (107 cases, ASan/UBSan clean),
   and fixed CI check self-testing (`tools/ci/run_all.py`, `tools/ci/selftest.py` green).
+- **2026-12-27** — Published `Ponamarenko/deye-hub-v3` and merged PR #1
+  (`4cb567e`) into `main`; fixed broken YAML in `.github/workflows/release.yml`
+  (unindented heredoc block) via `fix/release-workflow` PR: release workflow now validates
+  tag/version, runs CI checks and hardened host tests before publishing a source archive
+  pre-release (no firmware image until M1).
