@@ -11,13 +11,17 @@ from pathlib import Path
 def create_test_project(temp_dir):
     """Create a minimal test project structure."""
     # Create required files
-    (temp_dir / "version.txt").write_text("3.0.0-dev.0")
+    (temp_dir / "version.txt").write_text("v3.0.0-dev.0")
     (temp_dir / "README.md").write_text("# Test Project")
     (temp_dir / "LICENSE").write_text("MIT License")
     (temp_dir / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)")
+    (temp_dir / "AGENTS.md").write_text("# Test Project Rules")
+    (temp_dir / "sdkconfig.defaults").write_text("CONFIG_IDF_TARGET=esp32s3")
+    (temp_dir / "partitions.csv").write_text("# Test partitions")
     
     # Create required directories
-    for dir_name in ["main", "components", "registers", "sim", "tests/host", "tools/ci", "docs"]:
+    for dir_name in ["main", "components", "components/deye_core", "components/deye_hal",
+                     "components/deye_services", "registers", "sim", "tests/host", "tools/ci", "docs"]:
         (temp_dir / dir_name).mkdir(parents=True, exist_ok=True)
     
     # Create a file with potential secrets (should be detected)
@@ -47,8 +51,9 @@ def test_check_secrets():
         # Run the check
         result = subprocess.run([
             sys.executable, 
-            str(Path(__file__).parent / "check_secrets.py")
-        ], cwd=temp_path, capture_output=True, text=True)
+            str(Path(__file__).parent / "check_secrets.py"),
+            str(temp_path)
+        ], capture_output=True, text=True)
         
         if result.returncode == 0:
             print("❌ check_secrets.py should have found secrets but didn't")
@@ -72,8 +77,9 @@ def test_check_structure():
         # Run the check
         result = subprocess.run([
             sys.executable,
-            str(Path(__file__).parent / "check_structure.py")
-        ], cwd=temp_path, capture_output=True, text=True)
+            str(Path(__file__).parent / "check_structure.py"),
+            str(temp_path)
+        ], capture_output=True, text=True)
         
         if result.returncode == 0:
             print("✅ check_structure.py correctly validated structure")
@@ -90,12 +96,13 @@ def test_check_version():
         temp_path = Path(temp_dir)
         
         # Test valid version
-        (temp_path / "version.txt").write_text("3.0.0-dev.1")
+        (temp_path / "version.txt").write_text("v3.0.0-dev.1")
         
         result = subprocess.run([
             sys.executable,
-            str(Path(__file__).parent / "check_version.py")
-        ], cwd=temp_path, capture_output=True, text=True)
+            str(Path(__file__).parent / "check_version.py"),
+            str(temp_path)
+        ], capture_output=True, text=True)
         
         if result.returncode == 0:
             print("✅ check_version.py correctly validated version")

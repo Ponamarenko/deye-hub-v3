@@ -31,6 +31,9 @@ def find_secrets(root_dir):
         for file in files:
             if any(file.endswith(ext) for ext in exclude_extensions):
                 continue
+            # selftest.py intentionally contains synthetic secret-like literals
+            if file == 'selftest.py':
+                continue
                 
             file_path = Path(root) / file
             try:
@@ -58,7 +61,7 @@ def find_secrets(root_dir):
     return issues
 
 def main():
-    root_dir = Path(__file__).parent.parent.parent  # Go to project root
+    root_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent.parent.parent
     
     print("🔍 Checking for secrets in codebase...")
     issues = find_secrets(root_dir)
