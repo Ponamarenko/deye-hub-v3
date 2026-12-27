@@ -113,3 +113,7 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
   (unindented heredoc block) via `fix/release-workflow` PR: release workflow now validates
   tag/version, runs CI checks and hardened host tests before publishing a source archive
   pre-release (no firmware image until M1).
+- **2026-12-27** — Fixed invalid `${{ contains(VERSION, '-') }}` expression in `release.yml`
+  (`VERSION` is a shell variable, not a GitHub context) via `fix/release-expression`;
+  switched `is_pre_release` detection to shell condition, bumped `actions/setup-python@v5`,
+  validated both workflows with `actionlint` (0 issues).
