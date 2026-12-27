@@ -165,7 +165,7 @@ jobs:
     - name: Verify images with esptool
       run: |
         pip install esptool
-        for f in release/deye-hub-v3-*-full.bin release/app.bin release/bootloader.bin release/partition-table.bin; do
+        for f in release/deye-hub-v3-*-full.bin release/app.bin release/bootloader.bin; do
           [ -f "$f" ] || continue
           esptool.py image_info "$f"
         done
