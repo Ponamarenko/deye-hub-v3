@@ -82,18 +82,23 @@ jobs:
           -o "release/deye-hub-v3-${VERSION}-src.tar.gz"
         (cd release && sha256sum *.tar.gz > SHA256SUMS.txt)
         cat > release/RELEASE_NOTES_RU.md <<'EOF'
-        # Deye Hub v3 - исходный код
+        # Deye Hub v3 - исходный код и прошивка
 
         Версия: ${{ needs.validate-tag.outputs.version }}
 
-        Образ для ESP32-S3 отсутствует, реализация ведётся на этапе M0.
-        Установка прошивки на устройство не выполняется.
+        Этап M0 - фундамент и ядро. Прошивка собрана для ESP32-S3 SuperMini
+        (Deye SUN-12K-SG02LP1-EU-AM3). Приёмка на железе не выполнена,
+        прошивка предварительная (pre-release). Установка прошивки на устройство
+        выполняется пользователем вручную.
 
         Файлы:
         - deye-hub-v3-${{ needs.validate-tag.outputs.version }}-src.tar.gz - архив исходного кода
-        - SHA256SUMS.txt - контрольные суммы
+        - firmware.bin - образ прошивки для ESP32-S3 (flash mode dio, 40 MHz)
+        - firmware.elf - отладочный образ с символами
+        - SHA256SUMS.txt - контрольные суммы всех файлов
 
         Проверки: хост-тесты с ASan/UBSan, проверки структуры, секретов и версии.
+        Все проверки зелёные перед публикацией релиза.
         EOF
 
     - name: Upload artifacts
