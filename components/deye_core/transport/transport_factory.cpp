@@ -1,6 +1,6 @@
 #include "transport_factory.hpp"
-#include <memory>
 #include <vector>
+#include <string>
 
 namespace deye {
 
@@ -33,15 +33,13 @@ std::string TransportFactory::get_transport_description(TransportType type) {
     }
 }
 
-TransportPtr TransportFactory::create_solarman_v5_transport(const TransportConfig& config) {
-    // Placeholder implementation - would create actual SolarmanV5 transport
-    // For now, return nullptr to indicate not implemented
+TransportPtr TransportFactory::create_solarman_v5_transport(const TransportConfig& /*config*/) {
+    // Placeholder implementation - not implemented yet
     return nullptr;
 }
 
-TransportPtr TransportFactory::create_modbus_rtu_transport(const TransportConfig& config) {
-    // Placeholder implementation - would create actual ModbusRTU transport
-    // For now, return nullptr to indicate not implemented
+TransportPtr TransportFactory::create_modbus_rtu_transport(const TransportConfig& /*config*/) {
+    // Placeholder implementation - not implemented yet
     return nullptr;
 }
 

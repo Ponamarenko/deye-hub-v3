@@ -65,6 +65,7 @@ private:
     
     uint32_t frames_received_;
     uint32_t frames_sent_;
+    bool running_;
     
     // Private implementation - forward declaration removed to avoid incomplete type
     void* impl_;

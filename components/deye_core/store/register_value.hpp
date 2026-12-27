@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <variant>
-#include <chrono>
 #include <string>
 
 namespace deye {
@@ -18,28 +17,27 @@ struct RegisterValue {
     uint16_t address;
     std::variant<float, uint32_t, bool> value;
     Quality quality;
-    std::chrono::steady_clock::time_point timestamp;
+    uint64_t timestamp_ms = 0;
     std::string description;
-    
+
     RegisterValue() : address(0), quality(Quality::NotAvailable) {}
-    
-    RegisterValue(uint16_t addr, std::variant<float, uint32_t, bool> val, 
+
+    RegisterValue(uint16_t addr, std::variant<float, uint32_t, bool> val,
                   Quality qual = Quality::Good, const std::string& desc = "")
-        : address(addr), value(val), quality(qual), timestamp(std::chrono::steady_clock::now()), 
+        : address(addr), value(val), quality(qual), timestamp_ms(0),
           description(desc) {}
-    
+
     template<typename T>
     T get_value() const {
         return std::get<T>(value);
     }
-    
+
     bool is_valid() const {
         return quality != Quality::NotAvailable;
     }
-    
-    std::chrono::seconds get_age() const {
-        auto now = std::chrono::steady_clock::now();
-        return std::chrono::duration_cast<std::chrono::seconds>(now - timestamp);
+
+    uint64_t get_age_ms(uint64_t now_ms) const {
+        return (now_ms >= timestamp_ms) ? (now_ms - timestamp_ms) : 0;
     }
 };
 
@@ -50,10 +48,10 @@ struct RegisterMetadata {
     float scale;
     std::string description;
     bool is_readonly;
-    
+
     RegisterMetadata() : address(0), scale(1.0f), is_readonly(true) {}
-    
-    RegisterMetadata(uint16_t addr, const std::string& n, const std::string& u, 
+
+    RegisterMetadata(uint16_t addr, const std::string& n, const std::string& u,
                     float s, const std::string& desc, bool readonly = true)
         : address(addr), name(n), unit(u), scale(s), description(desc), is_readonly(readonly) {}
 };

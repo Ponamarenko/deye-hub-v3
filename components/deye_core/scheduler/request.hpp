@@ -2,11 +2,9 @@
 
 #include <cstdint>
 #include <string>
-#include <chrono>
 #include <variant>
 #include <functional>
 #include "../store/register_value.hpp"
-#include <memory>
 
 namespace deye {
 
@@ -26,12 +24,12 @@ enum class RequestStatus {
 };
 
 struct RequestResult {
-    bool success;
+    bool success = false;
     std::variant<float, uint32_t, bool> value;
-    deye::Quality quality;
+    deye::Quality quality = Quality::Bad;
     std::string error_message;
-    std::chrono::steady_clock::time_point execution_time;
-    
+    uint64_t execution_time_ms = 0;
+
     template<typename T>
     T get_value() const {
         return std::get<T>(value);
@@ -42,33 +40,32 @@ struct Request {
     uint16_t address;
     Priority priority;
     RequestStatus status;
-    std::chrono::steady_clock::time_point created_at;
-    std::chrono::steady_clock::time_point executed_at;
-    std::chrono::steady_clock::time_point completed_at;
+    uint64_t created_at_ms = 0;
+    uint64_t executed_at_ms = 0;
+    uint64_t completed_at_ms = 0;
     RequestResult result;
-    uint32_t retry_count;
+    uint32_t retry_count = 0;
     std::string description;
-    
-    Request(uint16_t addr, Priority prio = Priority::Normal, 
+
+    Request(uint16_t addr, Priority prio = Priority::Normal,
            const std::string& desc = "")
         : address(addr), priority(prio), status(RequestStatus::Pending),
-          created_at(std::chrono::steady_clock::now()), retry_count(0),
-          description(desc) {}
-    
-    void mark_executing();
-    void mark_completed(const RequestResult& result);
-    void mark_failed(const std::string& error);
-    void mark_cancelled();
-    
+          retry_count(0), description(desc) {}
+
+    void mark_executing(uint64_t now_ms);
+    void mark_completed(const RequestResult& result, uint64_t now_ms);
+    void mark_failed(const std::string& error, uint64_t now_ms);
+    void mark_cancelled(uint64_t now_ms);
+
     bool is_completed() const;
     bool is_failed() const;
     bool is_cancelled() const;
-    
+
     const RequestResult& get_result() const;
-    
-    std::chrono::milliseconds get_execution_time() const;
-    std::chrono::milliseconds get_total_time() const;
-    
+
+    uint32_t get_execution_time_ms() const;
+    uint32_t get_total_time_ms() const;
+
     // Priority comparison
     bool operator<(const Request& other) const;
     bool operator>(const Request& other) const;

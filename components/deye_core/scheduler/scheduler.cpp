@@ -1,19 +1,19 @@
 #include "scheduler.hpp"
 #include <algorithm>
-#include <chrono>
 #include <sstream>
 
 namespace deye {
 
 Scheduler::Scheduler(size_t max_concurrent_requests)
-    : max_concurrent_requests_(max_concurrent_requests)
-    , total_execution_time_(0)
-    , total_requests_(0)
-    , successful_requests_(0) {
+    : max_concurrent_requests_(max_concurrent_requests) {
 }
 
 void Scheduler::set_max_concurrent_requests(size_t max) {
     max_concurrent_requests_ = max;
+}
+
+void Scheduler::set_interval(uint32_t interval_ms) {
+    interval_ms_ = interval_ms;
 }
 
 void Scheduler::set_request_processor(RequestProcessor processor) {
@@ -24,125 +24,121 @@ void Scheduler::set_completion_callback(CompletionCallback callback) {
     completion_callback_ = callback;
 }
 
-void Scheduler::add_request(const Request& request) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    RequestEntry entry{request, std::chrono::steady_clock::now()};
+SchedulerError Scheduler::add_request(const Request& request) {
+    if (request_queue_.size() >= 64) {
+        return SchedulerError::QueueFull;
+    }
+    RequestEntry entry{request, 0};
     request_queue_.push_back(entry);
     sort_queue_by_priority();
+    return SchedulerError::None;
 }
 
-void Scheduler::add_requests(const std::vector<Request>& requests) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    for (const auto& request : requests) {
-        RequestEntry entry{request, std::chrono::steady_clock::now()};
-        request_queue_.push_back(entry);
+SchedulerError Scheduler::add_requests(const Request* requests, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        SchedulerError err = add_request(requests[i]);
+        if (err != SchedulerError::None) {
+            return err;
+        }
     }
-    sort_queue_by_priority();
+    return SchedulerError::None;
 }
 
-void Scheduler::cancel_request(uint16_t address) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
+SchedulerError Scheduler::cancel_request(uint16_t address) {
     // Remove from queue
     auto it = std::remove_if(request_queue_.begin(), request_queue_.end(),
         [address](const RequestEntry& entry) {
             return entry.request.address == address;
         });
-    request_queue_.erase(it, request_queue_.end());
-    
+    if (it != request_queue_.end()) {
+        request_queue_.erase(it, request_queue_.end());
+    }
+
     // Remove from executing
     it = std::remove_if(executing_requests_.begin(), executing_requests_.end(),
         [address](const RequestEntry& entry) {
             return entry.request.address == address;
         });
-    executing_requests_.erase(it, executing_requests_.end());
+    if (it != executing_requests_.end()) {
+        executing_requests_.erase(it, executing_requests_.end());
+    }
+
+    return SchedulerError::None;
 }
 
-void Scheduler::cancel_all_requests() {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
+SchedulerError Scheduler::cancel_all_requests() {
     // Cancel all in queue
     for (auto& entry : request_queue_) {
-        entry.request.mark_cancelled();
+        entry.request.mark_cancelled(0);
     }
     request_queue_.clear();
-    
+
     // Cancel all executing
     for (auto& entry : executing_requests_) {
-        entry.request.mark_cancelled();
+        entry.request.mark_cancelled(0);
     }
     executing_requests_.clear();
+
+    return SchedulerError::None;
 }
 
 void Scheduler::tick(uint64_t now_ms) {
     if (!running_) {
         return;
     }
-    
+
     // Process requests at interval
-    if (now_ms - last_tick_time_ms_ >= 100) { // 100ms interval
+    if (now_ms - last_tick_time_ms_ >= interval_ms_) {
         process_requests(now_ms);
         last_tick_time_ms_ = now_ms;
     }
 }
 
 void Scheduler::process_requests(uint64_t now_ms) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
     // Check if we can start more requests
     if (executing_requests_.size() >= max_concurrent_requests_) {
         return;
     }
-    
+
     // Get next request from queue
     if (request_queue_.empty()) {
         return;
     }
-    
+
     RequestEntry entry = request_queue_.front();
     request_queue_.erase(request_queue_.begin());
-    
+
     // Process request synchronously (no threads)
-    entry.started_at = std::chrono::steady_clock::now();
-    
-    try {
-        if (request_processor_) {
-            auto processed = request_processor_(entry.request);
-            
-            // Mark entry.request as completed with result from processed request
-            RequestResult result;
-            result.success = processed->is_completed();
-            result.execution_time = std::chrono::steady_clock::now();
-            
-            if (processed->is_completed()) {
-                result.quality = processed->get_result().quality;
-                result.value = processed->get_result().value;
-            } else {
-                result.success = false;
-                result.error_message = "Request not completed by processor";
-            }
-            
-            entry.request.mark_completed(result);
-            
-            complete_request_unlocked(entry, entry.request.get_result());
+    entry.started_at_ms = now_ms;
+    entry.request.mark_executing(now_ms);
+
+    RequestResult result;
+    result.success = false;
+    result.execution_time_ms = 0;
+
+    if (request_processor_) {
+        if (request_processor_(entry.request, result)) {
+            entry.request.mark_completed(result, now_ms);
+            complete_request(entry, result);
+        } else {
+            entry.request.mark_failed(result.error_message, now_ms);
+            complete_request(entry, result);
         }
-    } catch (const std::exception& e) {
-        RequestResult result;
-        result.success = false;
-        result.error_message = e.what();
-        result.execution_time = std::chrono::steady_clock::now();
-        entry.request.mark_failed(e.what());
-        complete_request_unlocked(entry, entry.request.get_result());
+    } else {
+        // No processor: mark as completed with default result
+        result.success = true;
+        entry.request.mark_completed(result, now_ms);
+        complete_request(entry, result);
     }
 }
 
-void Scheduler::complete_request_unlocked(const RequestEntry& entry, const RequestResult& result) {
+void Scheduler::complete_request(const RequestEntry& entry, const RequestResult& result) {
     // Update statistics
     total_requests_++;
     if (result.success) {
         successful_requests_++;
-        total_execution_time_ += std::chrono::duration_cast<std::chrono::milliseconds>(
-            result.execution_time - entry.started_at);
+        uint64_t exec_ms = result.execution_time_ms;
+        total_execution_time_ms_ += exec_ms;
     }
 
     // Move to appropriate list
@@ -164,26 +160,7 @@ void Scheduler::complete_request_unlocked(const RequestEntry& entry, const Reque
     }
 }
 
-bool Scheduler::is_running() const {
-    return running_;
-}
-
-bool Scheduler::is_paused() const {
-    return paused_;
-}
-
-size_t Scheduler::get_pending_requests_count() const {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    return request_queue_.size();
-}
-
-size_t Scheduler::get_executing_requests_count() const {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    return executing_requests_.size();
-}
-
 size_t Scheduler::get_completed_requests_count() const {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
     return completed_requests_.size() + failed_requests_.size();
 }
 
@@ -191,19 +168,17 @@ double Scheduler::get_success_rate() const {
     if (total_requests_ == 0) {
         return 0.0;
     }
-    return static_cast<double>(successful_requests_) / total_requests_;
+    return static_cast<double>(successful_requests_) / static_cast<double>(total_requests_);
 }
 
-std::chrono::milliseconds Scheduler::get_average_execution_time() const {
+uint32_t Scheduler::get_average_execution_time_ms() const {
     if (successful_requests_ == 0) {
-        return std::chrono::milliseconds(0);
+        return 0;
     }
-    return total_execution_time_ / successful_requests_;
+    return static_cast<uint32_t>(total_execution_time_ms_ / successful_requests_);
 }
 
-void Scheduler::set_priority(uint16_t address, Priority priority) {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
+SchedulerError Scheduler::set_priority(uint16_t address, Priority priority) {
     // Update in queue
     for (auto& entry : request_queue_) {
         if (entry.request.address == address) {
@@ -211,7 +186,7 @@ void Scheduler::set_priority(uint16_t address, Priority priority) {
             break;
         }
     }
-    
+
     // Update in executing
     for (auto& entry : executing_requests_) {
         if (entry.request.address == address) {
@@ -219,27 +194,26 @@ void Scheduler::set_priority(uint16_t address, Priority priority) {
             break;
         }
     }
-    
+
     sort_queue_by_priority();
+    return SchedulerError::None;
 }
 
 Priority Scheduler::get_priority(uint16_t address) const {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
     // Search in queue
     for (const auto& entry : request_queue_) {
         if (entry.request.address == address) {
             return entry.request.priority;
         }
     }
-    
+
     // Search in executing
     for (const auto& entry : executing_requests_) {
         if (entry.request.address == address) {
             return entry.request.priority;
         }
     }
-    
+
     return Priority::Normal;
 }
 
@@ -252,35 +226,33 @@ std::string Scheduler::get_status() const {
     ss << "  Executing: " << get_executing_requests_count() << "\n";
     ss << "  Completed: " << get_completed_requests_count() << "\n";
     ss << "  Success Rate: " << get_success_rate() * 100.0 << "%\n";
-    ss << "  Avg Execution Time: " << get_average_execution_time().count() << "ms\n";
+    ss << "  Avg Execution Time: " << get_average_execution_time_ms() << "ms\n";
     return ss.str();
 }
 
 std::vector<Request> Scheduler::get_all_requests() const {
-    std::lock_guard<std::mutex> lock(queue_mutex_);
-    
     std::vector<Request> all_requests;
-    
+
     // Add pending requests
     for (const auto& entry : request_queue_) {
         all_requests.push_back(entry.request);
     }
-    
+
     // Add executing requests
     for (const auto& entry : executing_requests_) {
         all_requests.push_back(entry.request);
     }
-    
+
     // Add completed requests
     for (const auto& request : completed_requests_) {
         all_requests.push_back(request);
     }
-    
+
     // Add failed requests
     for (const auto& request : failed_requests_) {
         all_requests.push_back(request);
     }
-    
+
     return all_requests;
 }
 

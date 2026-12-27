@@ -1,27 +1,28 @@
 #include "request.hpp"
-#include <chrono>
 
 namespace deye {
 
-void Request::mark_executing() {
+void Request::mark_executing(uint64_t now_ms) {
     status = RequestStatus::Executing;
-    executed_at = std::chrono::steady_clock::now();
+    executed_at_ms = now_ms;
 }
 
-void Request::mark_completed(const RequestResult& result) {
+void Request::mark_completed(const RequestResult& result, uint64_t now_ms) {
     status = RequestStatus::Completed;
-    completed_at = std::chrono::steady_clock::now();
+    completed_at_ms = now_ms;
     this->result = result;
 }
 
-void Request::mark_failed(const std::string& error) {
+void Request::mark_failed(const std::string& error, uint64_t now_ms) {
     status = RequestStatus::Failed;
-    completed_at = std::chrono::steady_clock::now();
+    completed_at_ms = now_ms;
+    this->result.success = false;
+    this->result.error_message = error;
 }
 
-void Request::mark_cancelled() {
+void Request::mark_cancelled(uint64_t now_ms) {
     status = RequestStatus::Cancelled;
-    completed_at = std::chrono::steady_clock::now();
+    completed_at_ms = now_ms;
 }
 
 bool Request::is_completed() const {
@@ -40,20 +41,18 @@ const RequestResult& Request::get_result() const {
     return result;
 }
 
-std::chrono::milliseconds Request::get_execution_time() const {
-    if (executed_at.time_since_epoch() == std::chrono::steady_clock::duration::zero()) {
-        return std::chrono::milliseconds(0);
+uint32_t Request::get_execution_time_ms() const {
+    if (executed_at_ms == 0) {
+        return 0;
     }
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-        completed_at - executed_at);
+    return static_cast<uint32_t>(completed_at_ms - executed_at_ms);
 }
 
-std::chrono::milliseconds Request::get_total_time() const {
-    if (created_at.time_since_epoch() == std::chrono::steady_clock::duration::zero()) {
-        return std::chrono::milliseconds(0);
+uint32_t Request::get_total_time_ms() const {
+    if (created_at_ms == 0) {
+        return 0;
     }
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-        completed_at - created_at);
+    return static_cast<uint32_t>(completed_at_ms - created_at_ms);
 }
 
 bool Request::operator<(const Request& other) const {
@@ -61,9 +60,9 @@ bool Request::operator<(const Request& other) const {
     if (priority != other.priority) {
         return priority > other.priority;
     }
-    
+
     // If same priority, older requests come first
-    return created_at < other.created_at;
+    return created_at_ms < other.created_at_ms;
 }
 
 bool Request::operator>(const Request& other) const {

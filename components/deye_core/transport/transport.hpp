@@ -2,10 +2,9 @@
 
 #include <memory>
 #include <string>
-#include <variant>
-#include <chrono>
 #include <vector>
 #include <functional>
+#include <cstdint>
 
 namespace deye {
 
@@ -24,8 +23,8 @@ enum class TransportStatus {
 struct TransportConfig {
     std::string host;
     uint16_t port;
-    std::chrono::milliseconds timeout;
-    std::chrono::milliseconds retry_interval;
+    uint32_t timeout_ms;
+    uint32_t retry_interval_ms;
     uint32_t max_retries;
     std::string device_id;
 };
@@ -34,13 +33,13 @@ struct TransportResult {
     bool success;
     std::vector<uint8_t> data;
     std::string error_message;
-    std::chrono::steady_clock::time_point timestamp;
+    uint64_t timestamp_ms = 0;
 };
 
 class Transport {
 public:
-    using DataCallback = std::function<void(const std::vector<uint8_t>&)>;
-    using StatusCallback = std::function<void(TransportStatus, const std::string&)>;
+    using DataCallback = void (*)(const uint8_t* data, size_t len, void* user_data);
+    using StatusCallback = void (*)(TransportStatus status, const char* message, void* user_data);
     
     virtual ~Transport() = default;
     
@@ -51,13 +50,12 @@ public:
     virtual TransportStatus get_status() const = 0;
     
     // Data transmission
-    virtual TransportResult send_request(const std::vector<uint8_t>& request) = 0;
-    virtual TransportResult send_request(const std::vector<uint8_t>& request, 
-                                       std::chrono::milliseconds timeout) = 0;
+    virtual bool send_request(const uint8_t* request, size_t len) = 0;
+    virtual bool send_request(const uint8_t* request, size_t len, uint32_t timeout_ms) = 0;
     
     // Callback management
-    virtual void set_data_callback(DataCallback callback) = 0;
-    virtual void set_status_callback(StatusCallback callback) = 0;
+    virtual void set_data_callback(DataCallback callback, void* user_data = nullptr) = 0;
+    virtual void set_status_callback(StatusCallback callback, void* user_data = nullptr) = 0;
     
     // Configuration
     virtual void set_config(const TransportConfig& config) = 0;
@@ -74,6 +72,6 @@ public:
     virtual void reset_statistics() = 0;
 };
 
-using TransportPtr = std::shared_ptr<Transport>;
+using TransportPtr = Transport*;
 
 } // namespace deye

@@ -10,21 +10,17 @@ class Lsw5SimulatorTest : public ::testing::Test {
 protected:
     void SetUp() override {
         simulator_ = std::make_unique<Lsw5Simulator>();
-        
-        bool frame_called = false;
-        std::vector<uint8_t> received_frame;
+        frame_called_ = false;
+        received_frame_.clear();
         
         simulator_->set_frame_callback([&](const std::vector<uint8_t>& frame) {
-            frame_called = true;
-            received_frame = frame;
+            frame_called_ = true;
+            received_frame_ = frame;
         });
         
         simulator_->set_log_callback([&](const std::string& message) {
             log_messages_.push_back(message);
         });
-        
-        frame_called_ = &frame_called;
-        received_frame_ = &received_frame;
     }
     
     void TearDown() override {
@@ -34,8 +30,8 @@ protected:
     }
     
     std::unique_ptr<Lsw5Simulator> simulator_;
-    bool* frame_called_;
-    std::vector<uint8_t>* received_frame_;
+    bool frame_called_ = false;
+    std::vector<uint8_t> received_frame_;
     std::vector<std::string> log_messages_;
 };
 
@@ -128,8 +124,8 @@ TEST_F(Lsw5SimulatorTest, RunScenario) {
     simulator_->stop();
     
     // Check that frame callback was called
-    EXPECT_TRUE(*frame_called_);
-    EXPECT_FALSE(received_frame_->empty());
+    EXPECT_TRUE(frame_called_);
+    EXPECT_FALSE(received_frame_.empty());
 }
 
 TEST_F(Lsw5SimulatorTest, SendResponse) {
@@ -148,8 +144,8 @@ TEST_F(Lsw5SimulatorTest, SendResponse) {
     simulator_->stop();
     
     // Check that frame callback was called
-    EXPECT_TRUE(*frame_called_);
-    EXPECT_FALSE(received_frame_->empty());
+    EXPECT_TRUE(frame_called_);
+    EXPECT_FALSE(received_frame_.empty());
 }
 
 TEST_F(Lsw5SimulatorTest, Statistics) {

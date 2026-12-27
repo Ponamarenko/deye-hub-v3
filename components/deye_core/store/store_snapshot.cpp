@@ -1,6 +1,5 @@
 #include "store_snapshot.hpp"
 #include <algorithm>
-#include <chrono>
 #include <sstream>
 
 namespace deye {
@@ -9,7 +8,7 @@ StoreSnapshot::StoreSnapshot(const Store::RegisterMap& snapshot_data,
                             const std::string& snapshot_id)
     : snapshot_data_(snapshot_data)
     , snapshot_id_(snapshot_id.empty() ? generate_snapshot_id() : snapshot_id)
-    , timestamp_(std::chrono::steady_clock::now()) {
+    , timestamp_ms(0) {
 }
 
 const Store::RegisterMap& StoreSnapshot::get_data() const {
@@ -20,21 +19,20 @@ const std::string& StoreSnapshot::get_id() const {
     return snapshot_id_;
 }
 
-std::chrono::steady_clock::time_point StoreSnapshot::get_timestamp() const {
-    return timestamp_;
+uint64_t StoreSnapshot::get_timestamp_ms() const {
+    return timestamp_ms;
 }
 
-std::chrono::seconds StoreSnapshot::get_age() const {
-    auto now = std::chrono::steady_clock::now();
-    return std::chrono::duration_cast<std::chrono::seconds>(now - timestamp_);
+uint64_t StoreSnapshot::get_age_ms(uint64_t now_ms) const {
+    return (now_ms >= timestamp_ms) ? (now_ms - timestamp_ms) : 0;
 }
 
 bool StoreSnapshot::is_valid() const {
     return !snapshot_data_.empty();
 }
 
-bool StoreSnapshot::is_expired(std::chrono::seconds max_age) const {
-    return get_age() > max_age;
+bool StoreSnapshot::is_expired(uint64_t now_ms, uint32_t max_age_ms) const {
+    return get_age_ms(now_ms) > max_age_ms;
 }
 
 size_t StoreSnapshot::size() const {
@@ -57,17 +55,13 @@ std::vector<uint16_t> StoreSnapshot::get_changed_addresses(const Store::Register
 std::string StoreSnapshot::to_string() const {
     std::stringstream ss;
     ss << "Snapshot ID: " << snapshot_id_ << "\n";
-    ss << "Timestamp: " << std::chrono::duration_cast<std::chrono::seconds>(
-        timestamp_.time_since_epoch()).count() << "\n";
+    ss << "Timestamp: " << timestamp_ms << " ms\n";
     ss << "Size: " << size() << " registers\n";
-    ss << "Age: " << get_age().count() << " seconds\n";
     return ss.str();
 }
 
 std::string StoreSnapshot::generate_snapshot_id() {
-    auto now = std::chrono::steady_clock::now();
-    auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-    return "snapshot_" + std::to_string(timestamp);
+    return "snapshot_" + std::to_string(timestamp_ms);
 }
 
 StoreSnapshotManager::StoreSnapshotManager(size_t max_snapshots) 
@@ -100,10 +94,10 @@ std::vector<std::shared_ptr<StoreSnapshot>> StoreSnapshotManager::get_all_snapsh
     return snapshots_;
 }
 
-void StoreSnapshotManager::remove_old_snapshots(std::chrono::seconds max_age) {
+void StoreSnapshotManager::remove_old_snapshots(uint64_t now_ms, uint32_t max_age_ms) {
     auto it = snapshots_.begin();
     while (it != snapshots_.end()) {
-        if ((*it)->is_expired(max_age)) {
+        if ((*it)->is_expired(now_ms, max_age_ms)) {
             it = snapshots_.erase(it);
         } else {
             ++it;
@@ -122,7 +116,6 @@ size_t StoreSnapshotManager::get_max_snapshots() const {
 void StoreSnapshotManager::set_max_snapshots(size_t max) {
     max_snapshots_ = max;
     
-    // Remove excess snapshots if needed
     while (snapshots_.size() > max_snapshots_) {
         remove_oldest_snapshot();
     }
@@ -137,7 +130,6 @@ void StoreSnapshotManager::remove_oldest_snapshot() {
 void StoreSnapshotManager::add_snapshot(std::shared_ptr<StoreSnapshot> snapshot) {
     snapshots_.push_back(snapshot);
     
-    // Remove excess snapshots if needed
     while (snapshots_.size() > max_snapshots_) {
         remove_oldest_snapshot();
     }

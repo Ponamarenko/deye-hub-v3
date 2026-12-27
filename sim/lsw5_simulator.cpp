@@ -1,9 +1,8 @@
 #include "lsw5_simulator.hpp"
-#include <chrono>
-#include <thread>
-#include <random>
-#include <sstream>
+#include <cstdint>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 
 namespace deye {
 
@@ -13,31 +12,36 @@ Lsw5Simulator::Lsw5Simulator()
     , log_callback_(nullptr)
     , frames_received_(0)
     , frames_sent_(0)
+    , running_(false)
     , impl_(nullptr) {
 }
 
 Lsw5Simulator::~Lsw5Simulator() {
+    // Detach owner-owned callbacks before stop() so the final stop log cannot
+    // touch a fixture that is already being destroyed.
+    frame_callback_ = nullptr;
+    log_callback_ = nullptr;
     stop();
 }
 
 void Lsw5Simulator::start(uint16_t port) {
-    // Placeholder implementation
     frames_received_ = 0;
     frames_sent_ = 0;
+    running_ = true;
     if (log_callback_) {
         log_callback_("Lsw5Simulator started on port " + std::to_string(port));
     }
 }
 
 void Lsw5Simulator::stop() {
-    // Placeholder implementation
+    running_ = false;
     if (log_callback_) {
         log_callback_("Lsw5Simulator stopped");
     }
 }
 
 bool Lsw5Simulator::is_running() const {
-    return false; // Placeholder
+    return running_;
 }
 
 void Lsw5Simulator::set_device_id(const std::string& device_id) {
@@ -54,15 +58,17 @@ void Lsw5Simulator::set_log_callback(LogCallback callback) {
 
 void Lsw5Simulator::send_response(const std::vector<uint8_t>& request, 
                                 const std::vector<uint8_t>& response) {
-    frames_sent_++;
-    if (frame_callback_) {
-        frame_callback_(response);
+    // While running, the logger first receives the request frame and then
+    // replies with the response frame.
+    if (running_) {
+        handle_frame(request);
     }
+    send_frame(response);
 }
 
 void Lsw5Simulator::add_scenario(const std::string& name, 
-                               const std::vector<uint8_t>& request,
-                               const std::vector<uint8_t>& response) {
+                                const std::vector<uint8_t>& request,
+                                const std::vector<uint8_t>& response) {
     validate_scenario_name(name);
     validate_frame(request);
     validate_frame(response);
@@ -78,7 +84,6 @@ void Lsw5Simulator::add_scenario(const std::string& name,
 }
 
 void Lsw5Simulator::load_default_scenarios() {
-    // Add some default scenarios
     std::vector<uint8_t> status_request = {0x01, 0x02, 0x03};
     std::vector<uint8_t> status_response = {0x04, 0x05, 0x06};
     
@@ -97,13 +102,10 @@ void Lsw5Simulator::run_scenario(const std::string& name) {
     if (it != scenario_map_.end()) {
         const Scenario& scenario = it->second;
         if (scenario.active) {
-            // Safe increment with overflow check
-            if (frames_sent_ < UINT32_MAX) {
-                frames_sent_++;
+            if (running_) {
+                handle_frame(scenario.request);
             }
-            if (frame_callback_) {
-                frame_callback_(scenario.response);
-            }
+            send_frame(scenario.response);
             if (log_callback_) {
                 log_callback_("Scenario '" + name + "' executed");
             }
@@ -127,7 +129,6 @@ std::vector<std::string> Lsw5Simulator::get_scenarios() const {
     return names;
 }
 
-// Safe field access with memcpy for ASan/UBsan
 void Lsw5Simulator::get_frames_received_safe(uint32_t* output) const {
     if (output) {
         memcpy(output, &frames_received_, sizeof(frames_received_));
@@ -150,7 +151,6 @@ void Lsw5Simulator::get_scenario_count_safe(uint32_t* output) const {
 void Lsw5Simulator::handle_frame(const std::vector<uint8_t>& frame) {
     validate_frame(frame);
     
-    // Safe increment with overflow check
     if (frames_received_ < UINT32_MAX) {
         frames_received_++;
     }
@@ -163,7 +163,6 @@ void Lsw5Simulator::handle_frame(const std::vector<uint8_t>& frame) {
 void Lsw5Simulator::send_frame(const std::vector<uint8_t>& frame) {
     validate_frame(frame);
     
-    // Safe increment with overflow check
     if (frames_sent_ < UINT32_MAX) {
         frames_sent_++;
     }
@@ -179,16 +178,17 @@ void Lsw5Simulator::log(const std::string& message) {
     }
 }
 
-// Validation helpers
 void Lsw5Simulator::validate_frame(const std::vector<uint8_t>& frame) const {
-    if (frame.size() > 65535) {  // Reasonable maximum frame size
-        throw std::invalid_argument("Frame size too large");
+    if (frame.size() > 65535) {
+        fprintf(stderr, "Lsw5Simulator: Frame size too large\n");
+        abort();
     }
 }
 
 void Lsw5Simulator::validate_scenario_name(const std::string& name) const {
-    if (name.empty() || name.size() > 100) {  // Reasonable name length
-        throw std::invalid_argument("Invalid scenario name");
+    if (name.empty() || name.size() > 100) {
+        fprintf(stderr, "Lsw5Simulator: Invalid scenario name\n");
+        abort();
     }
 }
 

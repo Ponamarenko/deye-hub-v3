@@ -4,6 +4,7 @@ Check project structure compliance.
 """
 
 import os
+import sys
 from pathlib import Path
 
 def check_structure(root_dir):
@@ -61,7 +62,7 @@ def check_structure(root_dir):
     return issues
 
 def main():
-    root_dir = Path(__file__).parent.parent.parent
+    root_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent.parent.parent
     
     print("🏗️  Checking project structure...")
     issues = check_structure(root_dir)

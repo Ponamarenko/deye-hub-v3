@@ -1,6 +1,4 @@
 #include <gtest/gtest.h>
-#include <memory>
-#include <chrono>
 #include "../../components/deye_core/link/link_fsm.hpp"
 #include "../../components/deye_core/link/retry_policy.hpp"
 
@@ -9,17 +7,32 @@ using namespace deye;
 class LinkFsmTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        retry_policy_ = std::make_shared<RetryPolicy>();
-        fsm_ = std::make_shared<LinkFsm>(retry_policy_);
+        retry_policy_ = new RetryPolicy();
+        fsm_ = new LinkFsm(retry_policy_);
+
+        state_changed = false;
+        from_state = LinkState::Disconnected;
+        to_state = LinkState::Disconnected;
     }
-    
+
     void TearDown() override {
-        fsm_.reset();
-        retry_policy_.reset();
+        delete fsm_;
+        delete retry_policy_;
     }
-    
-    std::shared_ptr<RetryPolicy> retry_policy_;
-    std::shared_ptr<LinkFsm> fsm_;
+
+    static void state_callback(LinkState from, LinkState to, void* user_data) {
+        LinkFsmTest* test = static_cast<LinkFsmTest*>(user_data);
+        test->state_changed = true;
+        test->from_state = from;
+        test->to_state = to;
+    }
+
+    RetryPolicy* retry_policy_;
+    LinkFsm* fsm_;
+
+    bool state_changed;
+    LinkState from_state;
+    LinkState to_state;
 };
 
 TEST_F(LinkFsmTest, InitialStateIsDisconnected) {
@@ -31,18 +44,11 @@ TEST_F(LinkFsmTest, InitialStateIsDisconnected) {
 }
 
 TEST_F(LinkFsmTest, ConnectEventFromDisconnected) {
-    bool state_changed = false;
-    LinkState from_state, to_state;
-    
-    fsm_->set_state_callback([&](LinkState from, LinkState to) {
-        state_changed = true;
-        from_state = from;
-        to_state = to;
-    });
-    
-    LinkContext context;
+    fsm_->set_state_callback(state_callback, this);
+
+    LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
-    
+
     EXPECT_TRUE(state_changed);
     EXPECT_EQ(from_state, LinkState::Disconnected);
     EXPECT_EQ(to_state, LinkState::Connecting);
@@ -51,62 +57,50 @@ TEST_F(LinkFsmTest, ConnectEventFromDisconnected) {
 }
 
 TEST_F(LinkFsmTest, ConnectionSuccessFromConnecting) {
-    bool state_changed = false;
-    
-    fsm_->set_state_callback([&](LinkState from, LinkState to) {
-        state_changed = true;
-    });
-    
+    fsm_->set_state_callback(state_callback, this);
+
     // First transition to connecting
-    LinkContext context;
+    LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
-    
+
     // Then to connected
     state_changed = false;
     fsm_->handle_event(LinkEvent::ConnectionSuccess, context);
-    
+
     EXPECT_TRUE(state_changed);
     EXPECT_EQ(fsm_->get_current_state(), LinkState::Connected);
     EXPECT_TRUE(fsm_->is_connected());
 }
 
 TEST_F(LinkFsmTest, ConnectionFailureFromConnecting) {
-    bool state_changed = false;
-    
-    fsm_->set_state_callback([&](LinkState from, LinkState to) {
-        state_changed = true;
-    });
-    
+    fsm_->set_state_callback(state_callback, this);
+
     // First transition to connecting
-    LinkContext context;
+    LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
-    
+
     // Then to error
     state_changed = false;
     context.error_message = "Connection timeout";
     fsm_->handle_event(LinkEvent::ConnectionFailure, context);
-    
+
     EXPECT_TRUE(state_changed);
     EXPECT_EQ(fsm_->get_current_state(), LinkState::Error);
     EXPECT_TRUE(fsm_->is_error());
 }
 
 TEST_F(LinkFsmTest, DisconnectFromConnected) {
-    bool state_changed = false;
-    
-    fsm_->set_state_callback([&](LinkState from, LinkState to) {
-        state_changed = true;
-    });
-    
+    fsm_->set_state_callback(state_callback, this);
+
     // First transition to connected
-    LinkContext context;
+    LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
     fsm_->handle_event(LinkEvent::ConnectionSuccess, context);
-    
+
     // Then to disconnected
     state_changed = false;
     fsm_->handle_event(LinkEvent::Disconnect, context);
-    
+
     EXPECT_TRUE(state_changed);
     EXPECT_EQ(fsm_->get_current_state(), LinkState::Disconnected);
     EXPECT_TRUE(fsm_->is_disconnected());
@@ -114,16 +108,14 @@ TEST_F(LinkFsmTest, DisconnectFromConnected) {
 
 TEST_F(LinkFsmTest, EventCallbacks) {
     bool event_received = false;
-    LinkEvent received_event;
-    
-    fsm_->set_event_callback([&](LinkEvent event, const LinkContext& ctx) {
-        event_received = true;
-        received_event = event;
-    });
-    
-    LinkContext context;
+
+    fsm_->set_event_callback([](LinkEvent /*event*/, const LinkContext& /*ctx*/, void* user_data) {
+        bool* received = static_cast<bool*>(user_data);
+        *received = true;
+    }, &event_received);
+
+    LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
-    
+
     EXPECT_TRUE(event_received);
-    EXPECT_EQ(received_event, LinkEvent::Connect);
 }

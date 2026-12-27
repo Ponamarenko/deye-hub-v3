@@ -1,5 +1,4 @@
 #include "rescan_policy.hpp"
-#include <chrono>
 #include <cmath>
 
 namespace deye {
@@ -11,8 +10,8 @@ bool RescanPolicy::should_rescan(uint32_t attempt_count) const {
     return attempt_count < config_.max_attempts;
 }
 
-std::chrono::seconds RescanPolicy::get_next_delay(uint32_t attempt_count) const {
-    return calculate_delay(attempt_count);
+uint32_t RescanPolicy::get_next_delay_ms(uint32_t attempt_count) const {
+    return calculate_delay_ms(attempt_count);
 }
 
 void RescanPolicy::reset() {
@@ -28,22 +27,22 @@ const RescanPolicy::Config& RescanPolicy::get_config() const {
     return config_;
 }
 
-std::chrono::seconds RescanPolicy::calculate_delay(uint32_t attempt_count) const {
+uint32_t RescanPolicy::calculate_delay_ms(uint32_t attempt_count) const {
     if (attempt_count == 0) {
-        return config_.initial_delay;
+        return config_.initial_delay_ms;
     }
-    
+
     // Calculate delay with exponential backoff
-    double delay_seconds = config_.initial_delay.count();
+    double delay_ms = static_cast<double>(config_.initial_delay_ms);
     for (uint32_t i = 1; i < attempt_count; ++i) {
-        delay_seconds *= config_.backoff_multiplier;
-        if (delay_seconds > config_.max_delay.count()) {
-            delay_seconds = config_.max_delay.count();
+        delay_ms *= config_.backoff_multiplier;
+        if (delay_ms > static_cast<double>(config_.max_delay_ms)) {
+            delay_ms = static_cast<double>(config_.max_delay_ms);
             break;
         }
     }
-    
-    return std::chrono::seconds(static_cast<int64_t>(delay_seconds));
+
+    return static_cast<uint32_t>(delay_ms);
 }
 
 } // namespace deye

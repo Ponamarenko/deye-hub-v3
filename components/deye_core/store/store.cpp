@@ -1,6 +1,5 @@
 #include "store.hpp"
 #include <algorithm>
-#include <chrono>
 #include <sstream>
 
 namespace deye {
@@ -16,7 +15,7 @@ void Store::set_register_value(uint16_t address, std::variant<float, uint32_t, b
         existing->value = value;
         existing->quality = quality;
         existing->description = description;
-        existing->timestamp = std::chrono::steady_clock::now();
+        existing->timestamp_ms = 0;  // HAL sets timestamp externally
     } else {
         register_values_[address] = RegisterValue(address, value, quality, description);
     }
@@ -78,38 +77,6 @@ std::vector<uint16_t> Store::get_addresses_by_quality(Quality quality) const {
         }
     }
     return addresses;
-}
-
-void Store::remove_old_values(std::chrono::seconds max_age) {
-    auto now = std::chrono::steady_clock::now();
-    auto it = register_values_.begin();
-    
-    while (it != register_values_.end()) {
-        auto age = std::chrono::duration_cast<std::chrono::seconds>(now - it->second.timestamp);
-        if (age > max_age) {
-            it = register_values_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-}
-
-std::chrono::seconds Store::get_oldest_value_age() const {
-    if (register_values_.empty()) {
-        return std::chrono::seconds(0);
-    }
-    
-    auto now = std::chrono::steady_clock::now();
-    std::chrono::seconds oldest = std::chrono::seconds(0);
-    
-    for (const auto& pair : register_values_) {
-        auto age = std::chrono::duration_cast<std::chrono::seconds>(now - pair.second.timestamp);
-        if (age > oldest) {
-            oldest = age;
-        }
-    }
-    
-    return oldest;
 }
 
 size_t Store::get_count_by_quality(Quality quality) const {

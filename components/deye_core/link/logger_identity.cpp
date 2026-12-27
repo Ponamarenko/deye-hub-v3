@@ -1,7 +1,6 @@
 #include "logger_identity.hpp"
-#include <random>
-#include <chrono>
-#include <sstream>
+#include <cstdint>
+#include <cstring>
 
 namespace deye {
 
@@ -19,10 +18,10 @@ std::string LoggerIdentity::get_device_id() const {
 }
 
 std::string LoggerIdentity::generate_request_id() {
-    std::stringstream ss;
-    ss << device_id_ << "-" << std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count() << "-" << ++request_counter_;
-    return ss.str();
+    std::string id = device_id_;
+    id += "-";
+    id += std::to_string(++request_counter_);
+    return id;
 }
 
 std::string LoggerIdentity::get_session_id() const {
@@ -30,28 +29,12 @@ std::string LoggerIdentity::get_session_id() const {
 }
 
 void LoggerIdentity::reset_session() {
-    session_id_ = generate_uuid();
+    session_id_ = "session_" + device_id_ + "_" + std::to_string(request_counter_);
     request_counter_ = 0;
 }
 
 std::string LoggerIdentity::generate_uuid() {
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, 15);
-    const char hex[] = "0123456789abcdef";
-    
-    std::string uuid;
-    uuid.reserve(36);
-    
-    for (int i = 0; i < 36; ++i) {
-        if (i == 8 || i == 13 || i == 18 || i == 23) {
-            uuid += '-';
-        } else {
-            uuid += hex[dis(gen)];
-        }
-    }
-    
-    return uuid;
+    return "uuid-" + device_id_ + "-" + std::to_string(request_counter_);
 }
 
 } // namespace deye

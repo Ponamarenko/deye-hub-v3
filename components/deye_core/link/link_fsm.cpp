@@ -1,27 +1,35 @@
 #include "link_fsm.hpp"
-#include <iostream>
 
 namespace deye {
 
-LinkFsm::LinkFsm(std::shared_ptr<RetryPolicy> retry_policy)
+LinkFsm::LinkFsm(RetryPolicy* retry_policy)
     : current_state_(LinkState::Disconnected)
     , retry_policy_(retry_policy)
-    , context_{} {
+    , state_callback_(nullptr)
+    , state_user_data_(nullptr)
+    , event_callback_(nullptr)
+    , event_user_data_(nullptr) {
+    context_.last_activity_ms = 0;
+    context_.retry_count = 0;
+    context_.bytes_sent = 0;
+    context_.bytes_received = 0;
 }
 
-void LinkFsm::set_state_callback(StateCallback callback) {
+void LinkFsm::set_state_callback(StateCallback callback, void* user_data) {
     state_callback_ = callback;
+    state_user_data_ = user_data;
 }
 
-void LinkFsm::set_event_callback(EventCallback callback) {
+void LinkFsm::set_event_callback(EventCallback callback, void* user_data) {
     event_callback_ = callback;
+    event_user_data_ = user_data;
 }
 
 void LinkFsm::handle_event(LinkEvent event, const LinkContext& context) {
     if (event_callback_) {
-        event_callback_(event, context);
+        event_callback_(event, context, event_user_data_);
     }
-    
+
     switch (event) {
         case LinkEvent::Connect:
             handle_connect_event(context);
@@ -71,9 +79,9 @@ const LinkContext& LinkFsm::get_context() const {
 void LinkFsm::transition_to(LinkState new_state) {
     LinkState old_state = current_state_;
     current_state_ = new_state;
-    
+
     if (state_callback_) {
-        state_callback_(old_state, new_state);
+        state_callback_(old_state, new_state, state_user_data_);
     }
 }
 

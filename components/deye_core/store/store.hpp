@@ -1,10 +1,12 @@
 #pragma once
 
 #include "register_value.hpp"
-#include <unordered_map>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include <string>
+#include <unordered_map>
 
 namespace deye {
 
@@ -39,10 +41,6 @@ public:
     // Query operations
     std::vector<uint16_t> get_all_addresses() const;
     std::vector<uint16_t> get_addresses_by_quality(Quality quality) const;
-    
-    // Age operations
-    void remove_old_values(std::chrono::seconds max_age);
-    std::chrono::seconds get_oldest_value_age() const;
     
     // Statistics
     size_t get_count_by_quality(Quality quality) const;
