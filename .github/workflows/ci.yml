@@ -46,6 +46,9 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Install GoogleTest
+      run: sudo apt-get update && sudo apt-get install -y libgtest-dev
+
     - name: Configure hardened host tests with sanitizers
       run: |
         cmake -S tests/host -B build/host \
