@@ -4,6 +4,7 @@ Check version.txt consistency.
 """
 
 import re
+import sys
 from pathlib import Path
 
 def validate_version(version_str):
@@ -22,7 +23,8 @@ def validate_version(version_str):
     return True, "Valid"
 
 def main():
-    version_file = Path(__file__).parent.parent.parent / 'version.txt'
+    root_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent.parent.parent
+    version_file = root_dir / 'version.txt'
     
     print("📝 Checking version.txt...")
     

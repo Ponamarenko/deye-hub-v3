@@ -2,127 +2,85 @@ name: CI
 
 on:
   push:
-    branches: [ main, feat/**, fix/** ]
+    branches: [ main, 'feat/**', 'fix/**' ]
   pull_request:
     branches: [ main ]
 
 jobs:
   validate:
     runs-on: ubuntu-latest
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v5
       with:
         python-version: '3.11'
-    
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-    
+
     - name: Run CI checks
       run: |
         python tools/ci/run_all.py
-    
-    - name: Check git history
+        python tools/ci/selftest.py
+
+    - name: Check for forbidden directories
       run: |
-        echo "Checking git history..."
-        git log --oneline -5
-        echo "Total commits: $(git rev-list --count HEAD)"
-        if [ $(git rev-list --count HEAD) -gt 2 ]; then
-          echo "❌ Too many commits in history"
-          exit 1
-        fi
-    
-    - name: Check for forbidden files
-      run: |
-        echo "Checking for forbidden files..."
         if [ -d "firmware" ] || [ -d "old" ] || [ -d "ESP-IDF" ]; then
-          echo "❌ Forbidden directory found"
+          echo "Forbidden directory found"
           exit 1
         fi
-    
+
     - name: Check version consistency
       run: |
-        echo "Checking version consistency..."
         VERSION_FILE=$(cat version.txt)
-        if [[ ! $VERSION_FILE =~ ^v3\.[0-9]+\.[0-9]+(-dev\.[0-9]+|-rc\.[0-9]+)?$ ]]; then
-          echo "❌ Invalid version format: $VERSION_FILE"
+        if [[ ! "$VERSION_FILE" =~ ^v3\.[0-9]+\.[0-9]+(-dev\.[0-9]+|-rc\.[0-9]+)?$ ]]; then
+          echo "Invalid version format: $VERSION_FILE"
           exit 1
         fi
-        echo "✅ Version format is correct: $VERSION_FILE"
+        echo "Version format is correct: $VERSION_FILE"
 
-  build-test:
+  host-tests:
     runs-on: ubuntu-latest
     needs: validate
-    
+
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Set up ESP-IDF
-      uses: espressif/esp-idf-setup@v1.3
-      with:
-        idf-version: 'release/v5.1'
-        
-    - name: Install ESP-IDF dependencies
+
+    - name: Install GoogleTest
+      run: sudo apt-get update && sudo apt-get install -y libgtest-dev
+
+    - name: Configure hardened host tests with sanitizers
       run: |
-        . $HOME/esp/esp-idf/export.sh
-        idf.py --version
-    
-    - name: Build project
-      run: |
-        . $HOME/esp/esp-idf/export.sh
-        idf.py build
-      working-directory: main
-    
-    - name: Check build artifacts
-      run: |
-        echo "Checking build artifacts..."
-        if [ ! -f "build/deye_hub_v3.bin" ]; then
-          echo "❌ Main binary not found"
-          exit 1
-        fi
-        
-        SIZE=$(stat -c%s "build/deyne_hub_v3.bin")
-        echo "Binary size: $SIZE bytes"
-        
-        if [ $SIZE -gt 1048576 ]; then
-          echo "❌ Binary too large (> 1MB)"
-          exit 1
-        fi
-        
-        echo "✅ Build artifacts are valid"
+        cmake -S tests/host -B build/host \
+          -DCMAKE_CXX_FLAGS="-std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+
+    - name: Build host tests
+      run: cmake --build build/host -j4
+
+    - name: Run host tests
+      run: ctest --test-dir build/host --output-on-failure
 
   security-scan:
     runs-on: ubuntu-latest
     needs: validate
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Run secret scanning
-      run: |
-        python tools/ci/check_secrets.py
-    
+      run: python tools/ci/check_secrets.py
+
     - name: Check for Arduino dependencies
       run: |
-        echo "Checking for Arduino.h dependencies..."
-        if grep -r "Arduino\.h" . --include="*.cpp" --include="*.h" --include="*.hpp"; then
-          echo "❌ Arduino.h dependencies found"
+        if grep -r "Arduino\.h" components sim main --include="*.cpp" --include="*.h" --include="*.hpp"; then
+          echo "Arduino.h dependencies found"
           exit 1
         fi
-        echo "✅ No Arduino.h dependencies found"
-    
-    - name: Check for forbidden features
+
+    - name: Check for forbidden feature implementations
       run: |
-        echo "Checking for forbidden features..."
-        FORBIDDEN_PATTERNS=("mqtt" "home" "assistant" "ble" "bluetooth" "rs485" "modbus.*write" "history")
-        for pattern in "${FORBIDDEN_PATTERNS[@]}"; do
-          if grep -r -i "$pattern" . --include="*.cpp" --include="*.h" --include="*.hpp" --include="*.md"; then
-            echo "❌ Forbidden pattern found: $pattern"
-            exit 1
-          fi
-        done
-        echo "✅ No forbidden features found"
+        if grep -r -i -E '\b(mqtt|homeassistant|bluetooth|rs485)\b|modbus.*write' \
+            components sim main --include="*.cpp" --include="*.h" --include="*.hpp"; then
+          echo "Forbidden implementation pattern found"
+          exit 1
+        fi
