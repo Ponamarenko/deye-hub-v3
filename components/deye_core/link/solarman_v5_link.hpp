@@ -5,11 +5,18 @@
 #include "transport_budget.hpp"
 #include "../store/register_value.hpp"
 #include "../scheduler/request.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include <string>
 
 namespace deye {
+
+class IByteStream {
+public:
+    virtual ~IByteStream() = default;
+    virtual bool write(const uint8_t* data, size_t len) = 0;
+};
 
 // ILink — чистый интерфейс связи. Реализации не используют исключения в горячем пути.
 class ILink {
@@ -41,6 +48,9 @@ public:
     // Бюджет трафика
     virtual bool can_send(uint32_t bytes) const = 0;
 
+    // Поток байтов (может отсутствовать в host-тестах)
+    virtual void set_stream(IByteStream* stream) = 0;
+
     // Идентификатор логгера
     virtual const std::string& device_id() const = 0;
 };
@@ -51,7 +61,7 @@ public:
 class SolarmanV5Link : public ILink {
 public:
     SolarmanV5Link(RetryPolicy* retry_policy, TransportBudget* budget,
-                   const std::string& device_id);
+                   const std::string& device_id, uint32_t logger_sn = 0);
     ~SolarmanV5Link() override = default;
 
     // ILink
@@ -72,6 +82,7 @@ public:
     bool last_operation_ok() const override;
 
     bool can_send(uint32_t bytes) const override;
+    void set_stream(IByteStream* stream) override;
     const std::string& device_id() const override;
 
 private:
@@ -81,6 +92,8 @@ private:
     std::string device_id_;
     RequestResult last_result_;
     uint32_t sequence_id_ = 0;
+    uint32_t logger_sn_ = 0;
+    IByteStream* stream_ = nullptr;
 
     bool build_v5_request(const uint8_t* data, size_t len, std::vector<uint8_t>& out);
     bool parse_v5_response(const uint8_t* data, size_t len, RequestResult& out);

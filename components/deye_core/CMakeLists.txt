@@ -1,0 +1,23 @@
+idf_component_register(
+    SRCS
+        "scheduler/scheduler.cpp"
+        "scheduler/request.cpp"
+        "store/store.cpp"
+        "store/store_snapshot.cpp"
+        "link/link_fsm.cpp"
+        "link/logger_identity.cpp"
+        "link/retry_policy.cpp"
+        "link/transport_budget.cpp"
+        "link/rescan_policy.cpp"
+        "link/link_factory.cpp"
+        "link/solarman_v5_link.cpp"
+        "transport/transport_factory.cpp"
+        "protocol/v5.cpp"
+    INCLUDE_DIRS "."
+)
+
+target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+target_compile_options(${COMPONENT_LIB} PRIVATE
+    -Wall -Wextra -Werror
+    -fno-exceptions -fno-rtti
+)

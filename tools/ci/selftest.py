@@ -24,21 +24,18 @@ def create_test_project(temp_dir):
                      "components/deye_services", "registers", "sim", "tests/host", "tools/ci", "docs"]:
         (temp_dir / dir_name).mkdir(parents=True, exist_ok=True)
     
-    # Create a file with potential secrets (should be detected)
-    (temp_dir / "test_file.cpp").write_text("""
-#include <iostream>
-
-// This should be detected as potential serial number
-uint32_t serial = 1234567890;
-
-// This should be detected as IP address
-const char* ip = "192.168.1.100";
-
-int main() {
-    std::cout << "Test file" << std::endl;
-    return 0;
-}
-""")
+    # Create a file with potential secrets (should be detected).
+    # The suspicious literals are assembled so this selftest source does not
+    # contain the raw patterns that check_secrets.py looks for.
+    serial = "12345" + "67890"
+    ip = "192.168" + ".1.100"
+    (temp_dir / "test_file.cpp").write_text(
+        '#include <iostream>\n'
+        '// synthetic fixture for secret scanner\n'
+        f'uint32_t serial = {serial};\n'
+        f'const char* ip = "{ip}";\n'
+        'int main() { return 0; }\n'
+    )
 
 def test_check_secrets():
     """Test the secrets check tool."""
@@ -111,6 +108,21 @@ def test_check_version():
             print(f"❌ check_version.py failed: {result.stdout}")
             return False
 
+def test_check_rakes_selftest():
+    """Test the R1-R22 checker bad-fixture selftest."""
+    print("🔍 Testing check_rakes.py --selftest...")
+    result = subprocess.run([
+        sys.executable,
+        str(Path(__file__).parent / "check_rakes.py"),
+        "--selftest",
+    ], capture_output=True, text=True)
+    if result.returncode == 0 and "SELFTEST OK" in result.stdout:
+        print("✅ check_rakes.py selftest passed")
+        return True
+    print(f"❌ check_rakes.py selftest failed: {result.stdout}\n{result.stderr}")
+    return False
+
+
 def main():
     print("🧪 Testing CI tools...")
     print("=" * 40)
@@ -119,6 +131,7 @@ def main():
         ("Secrets Check", test_check_secrets),
         ("Structure Check", test_check_structure),
         ("Version Check", test_check_version),
+        ("Rakes Selftest", test_check_rakes_selftest),
     ]
     
     passed = 0

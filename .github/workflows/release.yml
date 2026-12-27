@@ -142,4 +142,5 @@ jobs:
         files: release/*
         draft: false
         prerelease: true
+        make_latest: false
         generate_release_notes: false

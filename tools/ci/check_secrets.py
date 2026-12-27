@@ -31,11 +31,14 @@ def find_secrets(root_dir):
         for file in files:
             if any(file.endswith(ext) for ext in exclude_extensions):
                 continue
-            # selftest.py intentionally contains synthetic secret-like literals
+            # selftest.py constructs synthetic fixtures at runtime; no raw literals
             if file == 'selftest.py':
                 continue
-                
             file_path = Path(root) / file
+            # Bad fixtures intentionally contain suspicious literals to prove R3/R4.
+            rel = str(file_path).replace('\\', '/')
+            if '/tools/ci/fixtures/bad/' in rel:
+                continue
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                     content = f.read()

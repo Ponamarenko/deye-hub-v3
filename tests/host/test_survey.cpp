@@ -1,10 +1,40 @@
 #include <gtest/gtest.h>
-#include "../../components/deye_core/store/store.hpp"
-#include "../../components/deye_core/store/register_value.hpp"
+
+#include <cstdint>
+#include <vector>
+
 #include "../../components/deye_core/link/link_factory.hpp"
 #include "../../components/deye_core/link/link_fsm.hpp"
+#include "../../components/deye_core/protocol/v5.hpp"
+#include "../../components/deye_core/store/register_value.hpp"
+#include "../../components/deye_core/store/store.hpp"
 
 using namespace deye;
+
+namespace {
+
+class CaptureStream : public IByteStream {
+public:
+    bool write(const uint8_t* data, size_t len) override {
+        last.assign(data, data + len);
+        writes++;
+        return true;
+    }
+    std::vector<uint8_t> last;
+    uint32_t writes = 0;
+};
+
+std::vector<uint8_t> modbus_resp(uint16_t reg0) {
+    std::vector<uint8_t> f = {0x01, 0x03, 0x02,
+                              static_cast<uint8_t>(reg0 >> 8),
+                              static_cast<uint8_t>(reg0 & 0xFF)};
+    const uint16_t crc = v5::modbus_crc16(f.data(), f.size());
+    f.push_back(static_cast<uint8_t>(crc & 0xFF));
+    f.push_back(static_cast<uint8_t>(crc >> 8));
+    return f;
+}
+
+}  // namespace
 
 // End-to-end survey scenario: the HAL pushes register read requests into the
 // store, the SolarmanV5Link is created through LinkFactory, the FSM moves
@@ -19,6 +49,7 @@ protected:
         ASSERT_EQ(result.error, LinkFactoryError::None);
         ASSERT_NE(result.link, nullptr);
         link_ = result.link;
+        link_->set_stream(&stream_);
     }
 
     void TearDown() override {
@@ -28,6 +59,7 @@ protected:
     std::shared_ptr<Store> store_;
     RetryPolicy retry_policy_;
     TransportBudget budget_;
+    CaptureStream stream_;
     ILink* link_ = nullptr;
 };
 
@@ -39,7 +71,6 @@ TEST_F(SurveyTest, SolarmanV5LinkCreatedViaFactory) {
 }
 
 TEST_F(SurveyTest, LinkConnectTransitionsToConnected) {
-    LinkContext ctx{};
     link_->connect();
     EXPECT_TRUE(link_->is_connecting());
 
@@ -88,12 +119,45 @@ TEST_F(SurveyTest, CanSendWithinBudget) {
     EXPECT_TRUE(link_->can_send(10));
 }
 
-TEST_F(SurveyTest, LinkLastOperationReportsOkAfterValidParse) {
-    // A minimal valid V5 response (header 0xAA 0x55 + length + footer)
-    const uint8_t valid_frame[] = {0xAA, 0x55, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0D, 0x0A};
+TEST_F(SurveyTest, SendFrameFailsWithoutStream) {
+    auto result = LinkFactory::create_link(
+        LinkType::SolarmanV5, &retry_policy_, &budget_, "no-stream");
+    ASSERT_EQ(result.error, LinkFactoryError::None);
+    ILink* no_stream = result.link;
+    const uint8_t mb[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x01, 0x84, 0x0A};
+    EXPECT_FALSE(no_stream->send_frame(mb, sizeof(mb)));
+    EXPECT_FALSE(no_stream->last_operation_ok());
+    EXPECT_EQ(no_stream->last_result().error_message, "No stream connected");
+    delete no_stream;
+}
 
-    link_->on_frame_received(valid_frame, sizeof(valid_frame));
+TEST_F(SurveyTest, SendFrameWritesRealV5FrameToStream) {
+    const uint8_t mb[] = {0x01, 0x03, 0x00, 0x6D, 0x00, 0x02, 0xD5, 0xD6};
+    EXPECT_TRUE(link_->send_frame(mb, sizeof(mb)));
     EXPECT_TRUE(link_->last_operation_ok());
+    ASSERT_EQ(stream_.writes, 1u);
+    ASSERT_FALSE(stream_.last.empty());
+    EXPECT_EQ(stream_.last.front(), 0xA5);
+    EXPECT_EQ(stream_.last.back(), 0x15);
+    // ctrl code request 0x4510 little-endian at bytes 3-4 (after start+len)
+    EXPECT_EQ(stream_.last[3], 0x10);
+    EXPECT_EQ(stream_.last[4], 0x45);
+}
+
+TEST_F(SurveyTest, LinkLastOperationReportsOkAfterValidParse) {
+    // Build a real V5 response (seq 0 matches initial sequence expectation after send).
+    // First send so link advances sequence to 1 and expects seq_lo 0 on response.
+    const uint8_t mb_req[] = {0x01, 0x03, 0x00, 0x6D, 0x00, 0x01, 0x94, 0x17};
+    ASSERT_TRUE(link_->send_frame(mb_req, sizeof(mb_req)));
+
+    const auto mb = modbus_resp(0x0936);
+    uint8_t frame[128] = {};
+    const size_t n = v5::build_response(0, 0, mb.data(), mb.size(), frame, sizeof(frame));
+    ASSERT_GT(n, 0u);
+
+    link_->on_frame_received(frame, n);
+    EXPECT_TRUE(link_->last_operation_ok());
+    EXPECT_EQ(link_->last_result().get_value<uint32_t>(), 0x0936u);
 }
 
 TEST_F(SurveyTest, LinkLastOperationReportsFailureForInvalidFrame) {

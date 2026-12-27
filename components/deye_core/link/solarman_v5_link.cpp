@@ -1,15 +1,17 @@
 #include "solarman_v5_link.hpp"
+#include "../protocol/v5.hpp"
 #include <cstring>
 #include <algorithm>
 
 namespace deye {
 
 SolarmanV5Link::SolarmanV5Link(RetryPolicy* retry_policy, TransportBudget* budget,
-                               const std::string& device_id)
+                               const std::string& device_id, uint32_t logger_sn)
     : fsm_(retry_policy)
     , retry_policy_(retry_policy)
     , budget_(budget)
-    , device_id_(device_id) {
+    , device_id_(device_id)
+    , logger_sn_(logger_sn) {
     last_result_.success = false;
     last_result_.quality = Quality::Bad;
 }
@@ -53,6 +55,12 @@ void SolarmanV5Link::tick(uint64_t /*now_ms*/) {
 }
 
 bool SolarmanV5Link::send_frame(const uint8_t* data, size_t len) {
+    if (!stream_) {
+        last_result_.success = false;
+        last_result_.error_message = "No stream connected";
+        last_result_.quality = Quality::Bad;
+        return false;
+    }
     if (!budget_ || !budget_->can_send(static_cast<uint32_t>(len))) {
         last_result_.success = false;
         last_result_.error_message = "Budget exceeded";
@@ -68,7 +76,12 @@ bool SolarmanV5Link::send_frame(const uint8_t* data, size_t len) {
         return false;
     }
 
-    // В реальной прошивке здесь будет вызов IStream::write(frame)
+    if (!stream_->write(frame.data(), frame.size())) {
+        last_result_.success = false;
+        last_result_.error_message = "Stream write failed";
+        last_result_.quality = Quality::Bad;
+        return false;
+    }
     last_result_.success = true;
     last_result_.quality = Quality::Good;
     last_result_.execution_time_ms = 0;
@@ -101,66 +114,41 @@ bool SolarmanV5Link::can_send(uint32_t bytes) const {
     return budget_->can_send(bytes);
 }
 
+void SolarmanV5Link::set_stream(IByteStream* stream) {
+    stream_ = stream;
+}
+
 const std::string& SolarmanV5Link::device_id() const {
     return device_id_;
 }
 
 bool SolarmanV5Link::build_v5_request(const uint8_t* data, size_t len,
                                        std::vector<uint8_t>& out) {
-    // Solarman V5 frame: header(0xAA 0x55) + length + seq + data + crc + footer(0x0D 0x0A)
-    if (len > 255) {
+    // Real Solarman V5 (from 1.7.5): 0xA5 start, LE length/ctrl/seq/SN,
+    // 15-byte request service block, Modbus payload, checksum, 0x15 end.
+    out.assign(1 + v5::kHeaderBytes + v5::kRequestServiceBytes + len + 2, 0);
+    const uint16_t seq = static_cast<uint16_t>(sequence_id_ & 0xFFFFu);
+    const size_t written = v5::build_request(seq, logger_sn_, data, len,
+                                             out.data(), out.size());
+    if (written == 0) {
+        out.clear();
         return false;
     }
-
-    out.clear();
-    out.reserve(len + 10);
-
-    // Header
-    out.push_back(0xAA);
-    out.push_back(0x55);
-
-    // Length (little-endian)
-    uint16_t frame_len = static_cast<uint16_t>(len + 6);
-    out.push_back(static_cast<uint8_t>(frame_len & 0xFF));
-    out.push_back(static_cast<uint8_t>((frame_len >> 8) & 0xFF));
-
-    // Sequence
-    out.push_back(static_cast<uint8_t>(sequence_id_ & 0xFF));
-    sequence_id_++;
-
-    // Data
-    for (size_t i = 0; i < len; i++) {
-        out.push_back(data[i]);
-    }
-
-    // CRC16 (simple sum for stub)
-    uint16_t crc = 0;
-    for (size_t i = 2; i < out.size(); i++) {
-        crc += out[i];
-    }
-    out.push_back(static_cast<uint8_t>(crc & 0xFF));
-    out.push_back(static_cast<uint8_t>((crc >> 8) & 0xFF));
-
-    // Footer
-    out.push_back(0x0D);
-    out.push_back(0x0A);
-
+    out.resize(written);
+    sequence_id_ = static_cast<uint32_t>(sequence_id_ + 1u);
     return true;
 }
 
 bool SolarmanV5Link::parse_v5_response(const uint8_t* data, size_t len,
                                         RequestResult& out) {
-    if (len < 8) {
+    uint8_t modbus[256] = {};
+    size_t modbus_len = 0;
+    const uint8_t expected_seq_lo = static_cast<uint8_t>((sequence_id_ - 1u) & 0xFFu);
+    const v5::ParseStatus st = v5::parse_response(data, len, expected_seq_lo, logger_sn_,
+                                                  modbus, sizeof(modbus), &modbus_len);
+    if (st != v5::ParseStatus::kOk) {
         out.success = false;
-        out.error_message = "Frame too short";
-        out.quality = Quality::Bad;
-        return false;
-    }
-
-    // Minimal V5 response validation: header 0xAA 0x55
-    if (data[0] != 0xAA || data[1] != 0x55) {
-        out.success = false;
-        out.error_message = "Invalid header";
+        out.error_message = "V5 parse error";
         out.quality = Quality::Bad;
         return false;
     }
@@ -170,6 +158,13 @@ bool SolarmanV5Link::parse_v5_response(const uint8_t* data, size_t len,
     out.error_message.clear();
     out.value = static_cast<uint32_t>(0);
     out.execution_time_ms = 0;
+    if (modbus_len >= 5 && modbus[1] == 0x03) {
+        const uint8_t byte_count = modbus[2];
+        if (byte_count >= 2 && modbus_len >= 3u + byte_count + 2u) {
+            out.value = (static_cast<uint32_t>(modbus[3]) << 8) |
+                        static_cast<uint32_t>(modbus[4]);
+        }
+    }
     return true;
 }
 

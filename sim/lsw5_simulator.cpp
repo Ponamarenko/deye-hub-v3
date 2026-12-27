@@ -1,4 +1,5 @@
 #include "lsw5_simulator.hpp"
+#include "../components/deye_core/protocol/v5.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -84,15 +85,30 @@ void Lsw5Simulator::add_scenario(const std::string& name,
 }
 
 void Lsw5Simulator::load_default_scenarios() {
-    std::vector<uint8_t> status_request = {0x01, 0x02, 0x03};
-    std::vector<uint8_t> status_response = {0x04, 0x05, 0x06};
-    
-    add_scenario("status_query", status_request, status_response);
-    
-    std::vector<uint8_t> register_request = {0x11, 0x12, 0x13};
-    std::vector<uint8_t> register_response = {0x14, 0x15, 0x16};
-    
-    add_scenario("register_read", register_request, register_response);
+    // Real Solarman V5 frames (1.7.5 layout): 0xA5 start, LE header, 0x15 end.
+    // Request: FC03 read holding reg 0x006D count 1 (PV1 voltage).
+    uint8_t mb_req[8] = {};
+    const size_t mb_req_n = v5::build_modbus_read_request(1, 0x006D, 1, mb_req, sizeof(mb_req));
+    std::vector<uint8_t> modbus_request(mb_req, mb_req + mb_req_n);
+
+    const uint8_t mb_resp[] = {0x01, 0x03, 0x02, 0x09, 0x36, 0xB2, 0x4A}; // 0x0936 = 235.8V
+    std::vector<uint8_t> modbus_response(mb_resp, mb_resp + sizeof(mb_resp));
+
+    uint8_t req_frame[128] = {};
+    uint8_t resp_frame[128] = {};
+    const size_t req_n = v5::build_request(1, 0x12345678u,
+                                           modbus_request.data(), modbus_request.size(),
+                                           req_frame, sizeof(req_frame));
+    const size_t resp_n = v5::build_response(1, 0x12345678u,
+                                             modbus_response.data(), modbus_response.size(),
+                                             resp_frame, sizeof(resp_frame));
+
+    add_scenario("status_query",
+                 std::vector<uint8_t>(req_frame, req_frame + req_n),
+                 std::vector<uint8_t>(resp_frame, resp_frame + resp_n));
+    add_scenario("register_read",
+                 std::vector<uint8_t>(req_frame, req_frame + req_n),
+                 std::vector<uint8_t>(resp_frame, resp_frame + resp_n));
 }
 
 void Lsw5Simulator::run_scenario(const std::string& name) {

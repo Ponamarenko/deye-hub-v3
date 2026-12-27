@@ -28,6 +28,7 @@ def main():
         ("Structure Check", str(ci_dir / "check_structure.py")),
         ("Secrets Check", str(ci_dir / "check_secrets.py")),
         ("Version Check", str(ci_dir / "check_version.py")),
+        ("Rakes R1-R22 Check", str(ci_dir / "check_rakes.py")),
     ]
     
     failed_checks = []

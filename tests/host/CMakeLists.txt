@@ -17,6 +17,7 @@ set(LINK_SOURCES
     ../../components/deye_core/link/rescan_policy.cpp
     ../../components/deye_core/link/link_factory.cpp
     ../../components/deye_core/link/solarman_v5_link.cpp
+    ../../components/deye_core/protocol/v5.cpp
 )
 
 set(STORE_SOURCES
@@ -38,6 +39,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/store
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/scheduler
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/transport
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/protocol
     ${CMAKE_CURRENT_SOURCE_DIR}/../../sim
 )
 
@@ -63,6 +65,7 @@ target_link_libraries(test_transport gtest gtest_main)
 
 set(SIM_SOURCES
     ../../sim/lsw5_simulator.cpp
+    ../../components/deye_core/protocol/v5.cpp
 )
 
 add_executable(test_lsw5_simulator test_lsw5_simulator.cpp ${SIM_SOURCES})
@@ -88,9 +91,10 @@ target_link_libraries(test_budget gtest gtest_main)
 add_executable(test_register_map test_register_map.cpp ${STORE_SOURCES})
 target_link_libraries(test_register_map gtest gtest_main)
 
-# V5 frames test (uses simulator)
+# V5 frames test (uses protocol + simulator)
 set(V5_FRAMES_SOURCES
     ../../sim/lsw5_simulator.cpp
+    ../../components/deye_core/protocol/v5.cpp
 )
 
 add_executable(test_v5_frames test_v5_frames.cpp ${V5_FRAMES_SOURCES} ${LINK_EXTRA_SOURCES})
