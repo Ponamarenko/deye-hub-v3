@@ -98,9 +98,44 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 - Per-source hardened flags in `tests/host/CMakeLists.txt` so GTest can still use exceptions/RTTI
 - Deterministic jitter in `RetryPolicy` (no `<random>`)
 
+## Сервер сборки и стандарт релиза
+
+### Сервер разработки (devos)
+
+- Host: `192.168.25.225`, порт `22`, пользователь `root`, аутентификация по SSH-ключу (пароль не нужен)
+- ОС: Debian GNU/Linux 13 (trixie), hostname `devos`, ядро `6.12.121+deb13-amd64 x86_64`
+- Инструменты: `git 2.47.3`, `cmake 3.31.6`, `ninja 1.12.1`, `docker 29.10.2`, `pio /usr/local/bin/pio`, ESP-IDF v6.3 (`/opt/esp-idf`, `idf.py /opt/esp-idf/tools/idf.py`)
+- **По возможности всю разработку и компиляцию ведём на этом сервере.**
+
+### Стандартリリース (каждая сборка v3.x.x-dev.x / v3.x.x-rc.x)
+
+Все скомпилированные бинарники и артефакты выкладываются в GitHub Release `Ponamarenko/deye-hub-v3` с набором ассетов:
+
+- `bootloader.bin` — загрузчик (адрес загрузки по `partitions.csv`)
+- `deye-hub-v3-<версия>-devos-full.bin` — полный образ прошивки (адрес `0x0`), собран на сервере `devos`
+- `deye-hub-v3-<версия>-src.tar.gz` — архив исходного кода (`git archive HEAD`)
+- `FLASH_RU.md` — инструкция по прошивке (русский)
+- `partition-table.bin` — таблица разделов (адрес по `partitions.csv`)
+- `RELEASE_NOTES_RU.md` — примечания к выпуску (русский) с матрицей «проверено / не проверено»
+- `USB_RECOVERY.zip` — архив для восстановления через USB, внутри:
+  - `USB_RECOVERY/bootloader.bin`
+  - `USB_RECOVERY/firmware.bin` (то же, что `deye-hub-v3-<версия>-devos-full.bin`)
+  - `USB_RECOVERY/partitions.bin` (то же, что `partition-table.bin`)
+
+Обязательно: `SHA256SUMS.txt` с контрольными суммами всех файлов, `esptool image_info` пройден для всех загрузочных образов (ESP32-S3, Flash mode DIO, 40/80 MHz, Checksum valid, Validation hash valid), версия совпадает с `version.txt` и тегом `v3.*`.
+
+### Правила работы (из AGENTS.md §2)
+
+1. Весь ход работы, выводы, результаты, планы на будущее синхронизируются в `Ponamarenko/deye-hub-v3` (коммиты, PR,リリース, `docs/PROJECT_HANDOFF.md`).
+2. Релизы создаются только workflow `release.yml` из тега `v3.*` — не вручную из CLI.
+3. Не пушить в `main` напрямую — только PR из ветки `feat/…` / `fix/…` с зелёным CI, после приёмки владельца «принято».
+4. Версия живёт только в `version.txt`; тег совпадает с ней.
+5. `firmware/partitions.csv` и flash-режим (`dio`, 40 МГц) не меняются.
+6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
+
 ## Work Log
 
-- **2026-12-28** — Сборка прошивки на локальном сервере `devos` (192.168.25.225, root, SSH-ключ, Debian 13 trixie, hostname `devos`, ESP-IDF v6.3):
+- **2026-12-28** — Сборка прошивки на сервере `devos` (192.168.25.225, root, SSH-ключ, Debian 13 trixie, ESP-IDF v6.3):
   * `git clone https://github.com/Ponamarenko/deye-hub-v3.git` на `/tmp/deye-hub-v3`, ветка `main`, коммит `0605b17`.
   * `idf.py set-target esp32s3` → `idf.py build` прошёл успешно (1168/1168 ninja шагов).
   * Бинарники: `deye_hub_v3.bin` (203 616 байт, SHA-256 `120aad68...`), `bootloader/bootloader.bin` (20 688 байт, SHA-256 `2e4e1aa6...`), `partition_table/partition-table.bin` (3 072 байт, SHA-256 `7f00b6c0...`).
