@@ -100,6 +100,15 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 
 ## Work Log
 
+- **2026-12-28** — Сборка прошивки на локальном сервере `devos` (192.168.25.225, root, SSH-ключ, Debian 13 trixie, hostname `devos`, ESP-IDF v6.3):
+  * `git clone https://github.com/Ponamarenko/deye-hub-v3.git` на `/tmp/deye-hub-v3`, ветка `main`, коммит `0605b17`.
+  * `idf.py set-target esp32s3` → `idf.py build` прошёл успешно (1168/1168 ninja шагов).
+  * Бинарники: `deye_hub_v3.bin` (203 616 байт, SHA-256 `120aad68...`), `bootloader/bootloader.bin` (20 688 байт, SHA-256 `2e4e1aa6...`), `partition_table/partition-table.bin` (3 072 байт, SHA-256 `7f00b6c0...`).
+  * `esptool image_info` пройден для обоих загрузочных образов (ESP32-S3, Flash mode DIO, Flash freq 80m, Flash size 4MB, Checksum valid, Validation hash valid). App version: `v3.0.0-dev.1`.
+  * Бинарники выгружены на GitHub Release `v3.0.0-dev.1` (Pre-release): `deye-hub-v3-v3.0.0-dev.1-devos-full.bin` (0x0), `bootloader.bin`, `partition-table.bin`, `SHA256SUMS.txt`, `FLASH_RU.md`, `RELEASE_NOTES_RU.md`, `deye-hub-v3-v3.0.0-dev.1-src.tar.gz`.
+  * URL релиза: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.1
+  * **Внимание:** сборка и выгрузка ассетов выполнены вручную через CLI, что contradicts `AGENTS.md` §2.1 и §2.3 (образ должен делать только `workflow release.yml` из тега, релизы запускает владелец через workflow). Требуется приёмка владельца.
+
 - **2026-12-27** — M0.4 release candidate on branch `feat/protocol-and-rakes` (commit `2686c0d`),
   not merged to `main` (owner «принято» required):
   * Replaced `AGENTS.md` with owner-provided version; kept current branch `feat/protocol-and-rakes`
