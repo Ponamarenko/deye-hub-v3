@@ -54,8 +54,8 @@ R1 замена диапазона удаляет функции; R2 неисп�
 
 1. Версии `v3.<minor>.<patch>[-dev.N|-rc.N]`; тег совпадает с `version.txt`.
 2. Все `dev` и `rc` — только pre-release. «Latest» остаётся у 1.7.x до приёмки 3.0.0 владельцем.
-3. Образ в релизе: `deye-hub-v3-<версия>-full.bin` (адрес `0x0`), отдельные `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `app.bin`, `SHA256SUMS.txt`, `FLASH_RU.md`.
-4. CI перед созданием релиза: все тесты и проверки зелёные; `esptool image_info` по каждому образу успешен; приложение помещается в слот; приложен вывод `idf.py size`.
+3. Образ в релизе: `deye-hub-v3-<версия>-full.bin` (адрес `0x0`), отдельные `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `app.bin`, `SHA256SUMS.txt`, `FLASH_RU.md`. Каждый выпуск (включая `dev`/`rc`) обязательно содержит `ota_data_initial.bin`, поэтому таблица разделов `partitions.csv` всегда содержит разделы `factory`, `ota_1` и `data, ota` (OTA-данные). Изменение `partitions.csv` допускается только для обеспечения OTA и требует повторной проверки сборки.
+4. CI перед созданием релиза: все тесты и проверки зелёные; `esptool image_info` по каждому загрузочному образу (`full.bin`, `app.bin`, `bootloader.bin`) успешен; `ota_data_initial.bin` и `partition-table.bin` — таблицы данных, не ESP-образы, `image_info` на них не распространяется; приложение помещается в слот `factory`; приложен вывод `idf.py size`.
 5. Заметки релиза: матрица «проверено / не проверено» (сборка, host-тесты, CI, симулятор, **железо — не проверено**) и список того, что должен проверить владелец.
 
 ## 7. Порядок работ и остановки
