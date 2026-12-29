@@ -2,7 +2,7 @@
 
 ## Current Status
 
-**Branch:** `feat/core-development`
+**Branch:** `main` (PR #8 `fix/release-rakes-registers` merged, commit `57bbb0a`)
 **Version:** v3.0.0-dev.1
 **Milestone:** M0 - Основание и ядро (core host-verified)
 
@@ -39,8 +39,10 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 | Survey | 8 |
 | **Total** | **107** |
 
-CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
-`python3 tools/ci/selftest.py` (3/3) both pass.
+CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 rakes) and
+`python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
+Release workflow: `esptool merge_bin` at address `0x0`, `esptool image_info` on all artifacts,
+app size vs slot validation (0x3f0000).
 
 ## Implemented Components
 
@@ -134,6 +136,15 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-29** — PR #8 `fix/release-rakes-registers` merged into `main` (commit `57bbb0a`, fast-forward):
+  * `tools/ci/check_rakes.py`: full R1-R22 implementation with `--selftest` (22/22 caught bad fixtures)
+  * `.github/workflows/release.yml`: `esptool merge_bin` at address `0x0`, `image_info` on all artifacts, app size vs slot validation (0x3f0000)
+  * `registers/registers.csv`: `0x0140` marked `unknown` (scale not confirmed)
+  * `tests/host/CMakeLists.txt` + `test_register_map.cpp`: fixed path to `registers.csv` via `DEYE_REPO_ROOT`
+  * `tools/ci/check_secrets.py`: allows `check_rakes.py` and `selftest.py`
+  * Verified: 13/13 host tests pass; `run_all.py` green; `check_rakes.py --selftest` 22/22
+  * Not yet validated: ESP-IDF firmware build, physical hardware
 
 - **2026-12-28** — Сборка прошивки на сервере `devos` (root, SSH-ключ, Debian 13 trixie, ESP-IDF v6.3):
   * `git clone https://github.com/Ponamarenko/deye-hub-v3.git` на `/tmp/deye-hub-v3`, ветка `main`, коммит `0605b17`.
