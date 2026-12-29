@@ -2,8 +2,8 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `83c5142`, PR #16 merged)
-**Version:** v3.0.0-dev.1
+**Branch:** `main` (commit `65bf23d`, PR #17 merged); fix branch `fix/esp-idf-build-and-release` prepared, PR pending
+**Version:** v3.0.0-dev.2 (bump on fix branch; `main` still v3.0.0-dev.1)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation
 
 ## Test Results
@@ -41,8 +41,16 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 
 CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 rakes) and
 `python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
-Release workflow: `esptool merge_bin` at address `0x0`, `esptool image_info` on all artifacts,
-app size vs slot validation (0x3f0000).
+
+ESP32-S3 firmware build verified locally on a clean directory with Docker
+`espressif/idf:v5.3.2` (ESP-IDF 5.3.2) after build fixes on `fix/esp-idf-build-and-release`:
+`idf.py set-target esp32s3`, `idf.py build`, `idf.py size` → `EXIT=0`;
+`deye_hub_v3.bin` = `0x94340` bytes (606 928), factory slot `0x3f0000`, `0x35bcc0` bytes (85%) free;
+`esptool image_info` — `Checksum: valid`, `Validation Hash: valid` for bootloader, app and
+merged `deye-hub-v3-v3.0.0-dev.2-full.bin` (672 576 bytes, `0xa4340`, offset `0x0`).
+`ci.yml` now includes a `firmware-build` job; `release.yml` performs the same build,
+`idf.py size`, `esptool merge_bin`, `image_info` on bootable images, app size vs slot check
+(0x3f0000), checksums (`SHA256SUMS.txt`) and asset publishing from tag `v3.*`.
 
 ## Implemented Components
 
@@ -97,13 +105,15 @@ app size vs slot validation (0x3f0000).
 
 ## Next Steps
 
-1. Validate ESP-IDF firmware build after PR #10–#16 on `devos` (`idf.py build`) or via
-   GitHub Actions `release.yml`
-2. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults,
-   AGENTS.md §2.8) and wire `deye_web` auth to it
-3. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
-4. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
-5. Validate OTA on device and perform physical hardware validation with the owner
+1. Review and merge PR from `fix/esp-idf-build-and-release` (owner «принято» required), then
+   push tag `v3.0.0-dev.2` to trigger `release.yml` and verify published assets/checksums
+2. Resolve `ota_data_initial.bin` requirement conflict (AGENTS.md §6.3 vs unchanged `partitions.csv`
+   without OTA partition) with the owner
+3. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults)
+   and wire `deye_web` auth to it; remove stub password validation
+4. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
+5. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
+6. Perform physical hardware validation with the owner
 
 ## Known Issues / Limitations
 
@@ -114,8 +124,15 @@ app size vs slot validation (0x3f0000).
   HAL should supply a timestamp if cancellation latency is needed.
 - No hardware validation has been performed; no flash, no Modbus writes, no MQTT/BLE/RS485 code
   on the current board.
-- ESP-IDF firmware build (`idf.py build`) and OTA have not been validated after PR #10–#16
-  (web UI and v1.7.x adaptations). Host tests and CI checks pass.
+- ESP-IDF build failed on `65bf23d` (wrong include path, missing WebSocket Kconfig/`esp_timer`,
+  wrong `EMBED_FILES` symbol names, non-existent WebSocket API calls, single-app partition table
+  ignored). Fixes are prepared on `fix/esp-idf-build-and-release`; locally verified with
+  ESP-IDF 5.3.2 in Docker, GitHub Actions `firmware-build` not yet run.
+- `ota_data_initial.bin` is not generated: current `partitions.csv` has no OTA data partition
+  and must not be changed without explicit owner approval (AGENTS.md §6.3 contradicts this).
+- OTA on device and physical hardware have not been validated.
+- Authentication in `components/deye_web/web_server.cpp` is a stub: any non-empty login is
+  accepted, password is not verified and kept only in RAM; NVS persistence is not implemented.
 - `deye_config` currently provides only `InMemoryConfigStore`; platform NVS persistence
   (including password storage without hardcoded defaults) is not yet implemented.
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
@@ -138,26 +155,36 @@ app size vs slot validation (0x3f0000).
 - Инструменты: `git 2.47.3`, `cmake 3.31.6`, `ninja 1.12.1`, `docker 29.10.2`, `pio /usr/local/bin/pio`, ESP-IDF v6.3 (`/opt/esp-idf`, `idf.py /opt/esp-idf/tools/idf.py`)
 - **По возможности всю разработку и компиляцию ведём на этом сервере.**
 
-### Стандартリリース (каждая сборка v3.x.x-dev.x / v3.x.x-rc.x)
+### Стандарт релиза (каждая сборка v3.x.x-dev.x / v3.x.x-rc.x)
 
-Все скомпилированные бинарники и артефакты выкладываются в GitHub Release `Ponamarenko/deye-hub-v3` с набором ассетов:
+Все скомпилированные бинарники и артефакты публикует только workflow `.github/workflows/release.yml`
+из тега `v3.*` в GitHub Release `Ponamarenko/deye-hub-v3` с набором ассетов:
 
-- `bootloader.bin` — загрузчик (адрес загрузки по `partitions.csv`)
-- `deye-hub-v3-<версия>-devos-full.bin` — полный образ прошивки (адрес `0x0`), собран на сервере `devos`
+- `deye-hub-v3-<версия>-full.bin` — полный образ прошивки (адрес `0x0`, `esptool merge_bin`, Flash DIO / 40 MHz / 4MB)
+- `bootloader.bin` — загрузчик (адрес `0x0`)
+- `partition-table.bin` — таблица разделов (адрес `0x8000`, по `partitions.csv`)
+- `app.bin` — образ приложения (адрес `0x10000`, слот `0x3f0000`)
 - `deye-hub-v3-<версия>-src.tar.gz` — архив исходного кода (`git archive HEAD`)
-- `FLASH_RU.md` — инструкция по прошивке (русский)
-- `partition-table.bin` — таблица разделов (адрес по `partitions.csv`)
+- `FLASH_RU.md` — инструкция по прошивке (русский, без командной строки)
 - `RELEASE_NOTES_RU.md` — примечания к выпуску (русский) с матрицей «проверено / не проверено»
+- `IDF_SIZE.txt` — вывод `idf.py size`
 - `USB_RECOVERY.zip` — архив для восстановления через USB, внутри:
   - `USB_RECOVERY/bootloader.bin`
-  - `USB_RECOVERY/firmware.bin` (то же, что `deye-hub-v3-<версия>-devos-full.bin`)
+  - `USB_RECOVERY/firmware.bin` (то же, что `deye-hub-v3-<версия>-full.bin`)
   - `USB_RECOVERY/partitions.bin` (то же, что `partition-table.bin`)
+- `SHA256SUMS.txt` — контрольные суммы всех файлов релиза
 
-Обязательно: `SHA256SUMS.txt` с контрольными суммами всех файлов, `esptool image_info` пройден для всех загрузочных образов (ESP32-S3, Flash mode DIO, 40/80 MHz, Checksum valid, Validation hash valid), версия совпадает с `version.txt` и тегом `v3.*`.
+Обязательно: `esptool image_info` пройден для всех загрузочных образов (`full.bin`, `app.bin`,
+`bootloader.bin`; `partition-table.bin` — таблица разделов, не ESP-образ), проверка размера
+приложения против слота `0x3f0000`, версия совпадает с `version.txt` и тегом `v3.*`.
+`ota_data_initial.bin` из `AGENTS.md` §6.3 не создаётся: текущая `partitions.csv` не содержит
+OTA-разделов и не подлежит изменению без отдельного разрешения владельца (противоречие
+зафиксировано в `RELEASE_NOTES.md`). Сервер `devos` недоступен, поэтому сборка выполняется
+в Docker-образе `espressif/idf:v5.3.2` в CI/workflow релиза.
 
 ### Правила работы (из AGENTS.md §2)
 
-1. Весь ход работы, выводы, результаты, планы на будущее синхронизируются в `Ponamarenko/deye-hub-v3` (коммиты, PR,リリース, `docs/PROJECT_HANDOFF.md`).
+1. Весь ход работы, выводы, результаты, планы на будущее синхронизируются в `Ponamarenko/deye-hub-v3` (коммиты, PR, релизы, `docs/PROJECT_HANDOFF.md`).
 2. Релизы создаются только workflow `release.yml` из тега `v3.*` — не вручную из CLI.
 3. Не пушить в `main` напрямую — только PR из ветки `feat/…` / `fix/…` с зелёным CI, после приёмки владельца «принято».
 4. Версия живёт только в `version.txt`; тег совпадает с ней.
@@ -165,6 +192,27 @@ app size vs slot validation (0x3f0000).
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-29** — Full verification of `main` (`65bf23d`) and preparation of `v3.0.0-dev.2`
+  on `fix/esp-idf-build-and-release` (PR pending, release not yet published):
+  * Verification on `65bf23d`: `python3 tools/ci/run_all.py` — 4/4 passed;
+    `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures;
+    hardened host build with ASan/UBSan — 13/13 CTest suites, 107/107 GoogleTest cases passed.
+  * Discovered: ESP-IDF 5.3.2 firmware did not build on `main`; `release.yml` had a broken
+    `SHA256SUMS.txt` path and unrunnable build step (`esptool` on host).
+  * Fixed ESP-IDF build (`sdkconfig.defaults`, `main/CMakeLists.txt`, `main/main.cpp`,
+    `components/deye_web/CMakeLists.txt`, `web_server.{hpp,cpp}`): WebSocket Kconfig and API,
+    `esp_timer`/`esp_app_format` deps, `EMBED_FILES` symbol names, custom `partitions.csv`,
+    flash DIO/40 MHz, port log 8765, dynamic version, removed CORS `*`, tightened session cookie,
+    wired `broadcast_registers()`.
+  * Fixed `.github/workflows/release.yml` and added `firmware-build` job to `.github/workflows/ci.yml`.
+  * Bumped `version.txt` to `v3.0.0-dev.2`; updated `README.md`, `RELEASE_NOTES.md`,
+    `docs/PROJECT_HANDOFF.md` (status, test matrix, release standard, limitations).
+  * Locally verified clean ESP-IDF 5.3.2 Docker build (`EXIT=0`, app 0x94340 in 0x3f0000 slot),
+    `idf.py size`, `esptool image_info`, `merge_bin`, `SHA256SUMS.txt`.
+  * Not yet validated: GitHub Actions runs, published Release `v3.0.0-dev.2`, OTA, physical hardware.
+  * Contradiction to resolve with owner: `ota_data_initial.bin` required by `AGENTS.md` §6.3
+    vs unchanged `partitions.csv` without OTA partition; `devos` unreachable.
 
 - **2026-12-29** — Web UI (PR #9–#12) and v1.7.x adaptations (PR #13–#16) merged into `main`
   (`08add9d` → `83c5142`), all with owner «принято»:
