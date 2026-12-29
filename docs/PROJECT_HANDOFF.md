@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main` (PR #8 `fix/release-rakes-registers` merged, commit `57bbb0a`)
+**Branch:** `main` (commit `83c5142`, PR #16 merged)
 **Version:** v3.0.0-dev.1
-**Milestone:** M0 - Основание и ядро (core host-verified)
+**Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation
 
 ## Test Results
 
@@ -49,20 +49,42 @@ app size vs slot validation (0x3f0000).
 ### Scheduler (`deye_core/scheduler/`)
 - Deterministic `tick(now_ms)` / `process_requests(now_ms)` interface; no OS threading, mutexes or `std::chrono`
 - Priority-based request queue (`SchedulerError` enum returns, no exceptions)
+- Per-request `interval_ms` / `next_request_ms` (adapted from v1.7.x `ScheduledRequest`; `0` = one-shot)
 - Request cancel / cancel-all; statistics (success rate, average execution time)
 - `Request` / `RequestResult` state transitions with explicit `now_ms` timestamps
 
 ### Store (`deye_core/store/`)
-- `RegisterValue` with `Quality`, typed `get_value<T>()`
+- `RegisterValue` with `Quality`, typed `get_value<T>()`, `to_string()`
 - `Store` register map and `StoreSnapshot` create/restore
+- Per-address value history: `add_register_value()`, `get_history()`, `get_history_size()`,
+  `clear_history()`, `kMaxHistoryEntries = 10` (adapted from v1.7.x `Store::add` / `get_all`)
 
 ### Link (`deye_core/link/`)
-- `LinkFsm` C-style callback interface, `RetryPolicy` with deterministic jitter,
-  `TransportBudget` byte/request limits, `RescanPolicy`
+- `LinkFsm` C-style callback interface with states `Disconnected`, `Connecting`, `Quiet`,
+  `Connected`, `Degraded`, `Cooldown`, `Reconnect`, `Error`; time-driven `tick(now_ms)`
+  (adapted from v1.7.x `link_fsm`)
+- `RetryPolicy` with deterministic jitter + `note_timeout()` / `cooldown_active()`
+  (adapted from v1.7.x), `TransportBudget` byte/request limits, `RescanPolicy`
 - `LinkFactory::create_link()` returns `LinkCreationResult` (error value, no exceptions);
   only `LinkType::SolarmanV5` is implemented, `ModbusRTU` and `BleWible` return `NotImplemented`
 - `ILink` / `SolarmanV5Link` with structural V5 request builder and response parser,
   transport budget guard and `RequestResult` reporting
+
+### Modbus, Survey, Config (adapted from v1.7.x, PR #13–#16)
+- `deye_core/modbus/`: `types.hpp` (`Result`, `ClockMs`), read-only `build_read_holding` (FC03),
+  `parse_read_holding`, `crc16` (poly 0xA001). No write functions (AGENTS.md R22).
+- `deye_services/survey/`: `RegisterScanner` with `ScanConfig`, `ScanProgress`,
+  batch scanning via `ILink` + Solarman V5 + Modbus FC03; only explicit `start()` (AGENTS.md §4.7).
+- `deye_config/`: `IConfigStore` interface + `InMemoryConfigStore` (pure C++17, no ESP-IDF
+  headers, no `std::mutex`, no hardcoded credentials; platform NVS belongs in `deye_hal`).
+
+### Web UI (`deye_web/`, PR #10–#12)
+- Ukrainian-language interface embedded in firmware via `EMBED_FILES` (no filesystem partition)
+- Port **8765**; `esp_http_server` + WebSocket; vanilla JS, custom CSS
+- Sections: Огляд, Шлюз, Локальна мережа, Віддалений доступ, Система (13 pages)
+- Tailscale/MicroLink, MQTT, RS485 are empty stub pages on the current board (AGENTS.md §2.6)
+- GET requests are side-effect free; register scan only via explicit command (AGENTS.md §4.7)
+- OTA via web UI: owner uploads `.bin` from GitHub Releases; binaries are not stored in the repo
 
 ### Transport (`deye_core/transport/`)
 - `TransportFactory` placeholder (returns `nullptr` for SolarmanV5 and ModbusRTU)
@@ -75,11 +97,13 @@ app size vs slot validation (0x3f0000).
 
 ## Next Steps
 
-1. Replace the structural `SolarmanV5Link` framing with a verified Solarman V5 14-byte header,
-   CRC16 and Modbus payload codec, validated against recorded device frames
-2. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
-3. Run host tests in CI and merge `feat/core-development` via Pull Request
-4. Implement `deye_services` on top of the verified link/scheduler/store API
+1. Validate ESP-IDF firmware build after PR #10–#16 on `devos` (`idf.py build`) or via
+   GitHub Actions `release.yml`
+2. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults,
+   AGENTS.md §2.8) and wire `deye_web` auth to it
+3. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
+4. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
+5. Validate OTA on device and perform physical hardware validation with the owner
 
 ## Known Issues / Limitations
 
@@ -88,7 +112,12 @@ app size vs slot validation (0x3f0000).
 - `TransportFactory` is a placeholder returning `nullptr`.
 - `cancel_all_requests()` marks requests cancelled with timestamp `0` because the core has no clock source;
   HAL should supply a timestamp if cancellation latency is needed.
-- No hardware validation has been performed; no flash, no Modbus writes, no MQTT/BLE/RS485/history code.
+- No hardware validation has been performed; no flash, no Modbus writes, no MQTT/BLE/RS485 code
+  on the current board.
+- ESP-IDF firmware build (`idf.py build`) and OTA have not been validated after PR #10–#16
+  (web UI and v1.7.x adaptations). Host tests and CI checks pass.
+- `deye_config` currently provides only `InMemoryConfigStore`; platform NVS persistence
+  (including password storage without hardcoded defaults) is not yet implemented.
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
   secret-like literals; CI checks accept an optional root path argument for self-testing.
 
@@ -136,6 +165,26 @@ app size vs slot validation (0x3f0000).
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-29** — Web UI (PR #9–#12) and v1.7.x adaptations (PR #13–#16) merged into `main`
+  (`08add9d` → `83c5142`), all with owner «принято»:
+  * PR #9: `AGENTS.md` §2.1–2.2, §2.6 updated — OTA via web UI allowed; Tailscale/MQTT/RS485
+    permitted only for the new extended board (stub pages only on current board).
+  * PR #10: `components/deye_web/` (Ukrainian UI + `esp_http_server` + WebSocket),
+    `RegisterValue::to_string()`, `main/main.cpp` integration.
+  * PR #11 / #12: web server port changed 80 → 8080 → **8765**.
+  * PR #13 (`e41f6ac`): `deye_core/modbus/` (read-only FC03 + CRC16) and
+    `deye_services/survey/` (`RegisterScanner`, explicit trigger only).
+  * PR #14 (`c9f6a98`): `Store` value history (`add_register_value`, `get_history`,
+    `get_history_size`, `clear_history`, limit 10 per address).
+  * PR #15 (`a6fccf7`): `Scheduler` per-request intervals; `LinkFsm` Quiet/Degraded/Cooldown/
+    Reconnect states + `RetryPolicy::note_timeout()/cooldown_active()`;
+    `tests/host/test_link_fsm.cpp` updated for new state transitions.
+  * PR #16 (`83c5142`): `components/deye_config/` `IConfigStore` + `InMemoryConfigStore`.
+  * Verified on each PR: 13/13 CTest suites pass, `run_all.py` green (structure, secrets,
+    version, R1–R22), clean `g++ -std=c++17 -Wall -Wextra -Werror -fno-exceptions -fno-rtti`
+    compilation of new/changed files.
+  * Not yet validated: ESP-IDF firmware build after PR #10–#16, OTA on device, physical hardware.
 
 - **2026-12-29** — PR #8 `fix/release-rakes-registers` merged into `main` (commit `57bbb0a`, fast-forward):
   * `tools/ci/check_rakes.py`: full R1-R22 implementation with `--selftest` (22/22 caught bad fixtures)
