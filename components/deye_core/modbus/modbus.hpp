@@ -19,7 +19,7 @@ uint16_t crc16(const uint8_t* data, size_t len);
 size_t build_read_holding(uint8_t slave, uint16_t addr, uint16_t count,
                           uint8_t* out, size_t out_capacity);
 
-// Parse a Modbus FC03 response (or exception). On success writes `count`
+// Parse a Modbus FC03 response (or exception). On success stores `count`
 // big-endian register values into `out` (<= out_capacity).
 // Returns kOk, kException, kShortReply, kCrcMismatch, kInvalidFrame.
 Result parse_read_holding(const uint8_t* frame, size_t len, uint8_t slave,
