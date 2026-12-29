@@ -1,8 +1,17 @@
 #include "store.hpp"
 #include <algorithm>
 #include <sstream>
+#include <variant>
 
 namespace deye {
+
+std::string RegisterValue::to_string() const {
+    std::stringstream ss;
+    std::visit([&ss](const auto& v) {
+        ss << v;
+    }, value);
+    return ss.str();
+}
 
 Store::Store() : register_values_(), metadata_() {
 }

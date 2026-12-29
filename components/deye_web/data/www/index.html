@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deye Hub v3</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Login screen -->
+        <div id="login-screen" class="screen active">
+            <div class="card">
+                <h1>Deye Hub v3</h1>
+                <p class="subtitle">Локальний веб-інтерфейс інвертора</p>
+                <div id="login-msg" class="msg error"></div>
+                <div class="form-group">
+                    <label for="login-password">Пароль</label>
+                    <input type="password" id="login-password" placeholder="Введіть пароль">
+                </div>
+                <div id="first-use" class="form-group hint" style="display:none;">
+                    <label>Перший вхід</label>
+                    <p class="small">Ви не встановили пароль. Створіть новий:</p>
+                    <input type="password" id="new-password" placeholder="Новий пароль">
+                    <input type="password" id="confirm-password" placeholder="Повторіть пароль">
+                </div>
+                <button id="login-btn" class="btn btn-primary">Увійти</button>
+            </div>
+        </div>
+
+        <!-- Main UI -->
+        <div id="main-ui" class="screen" style="display:none;">
+            <header class="header">
+                <div class="header-left">
+                    <span class="logo">Deye Hub v3</span>
+                </div>
+                <div class="header-right">
+                    <span id="status-badge" class="badge badge-offline">Не підключено</span>
+                    <button id="logout-btn" class="btn btn-outline">Вийти</button>
+                </div>
+            </header>
+
+            <nav class="nav">
+                <button class="nav-item active" data-section="overview">Огляд</button>
+                <button class="nav-item" data-section="gateway">Шлюз</button>
+                <button class="nav-item" data-section="network">Локальна мережа</button>
+                <button class="nav-item" data-section="remote">Віддалений доступ</button>
+                <button class="nav-item" data-section="system">Система</button>
+            </nav>
+
+            <div class="container">
+                <!-- Overview -->
+                <section id="section-overview" class="section active">
+                    <div class="section-header">
+                        <h2>Огляд</h2>
+                    </div>
+                    <div class="grid grid-2">
+                        <div class="card">
+                            <h3>Дашборд</h3>
+                            <div id="dashboard-values" class="values-list"></div>
+                            <canvas id="dashboard-chart" width="400" height="200"></canvas>
+                        </div>
+                        <div class="card">
+                            <h3>Стан пристрою</h3>
+                            <table class="table">
+                                <thead><tr><th>Параметр</th><th>Значення</th><th>Якість</th></tr></thead>
+                                <tbody id="state-table-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Gateway -->
+                <section id="section-gateway" class="section">
+                    <div class="section-header"><h2>Шлюз</h2></div>
+                    <div class="card">
+                        <h3>Логер</h3>
+                        <div class="form-group">
+                            <label>Адреса логера</label>
+                            <input type="text" id="logger-addr" placeholder="хх.хх.хх.хх:8899">
+                        </div>
+                        <div class="btn-group">
+                            <button class="btn" id="btn-logger-scan">Автопошуз</button>
+                            <button class="btn" id="btn-logger-find">Пошук у мережі</button>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <h3>Транспорт</h3>
+                        <div class="btn-group">
+                            <button class="btn" id="btn-transport-connect">Підключити</button>
+                            <button class="btn" id="btn-transport-poll">Опрос інвертора</button>
+                        </div>
+                        <div id="transport-status" class="msg info"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Регістри</h3>
+                        <p class="small">Сканування виконується лише за явною командою.</p>
+                        <button class="btn btn-primary" id="btn-register-scan">Сканувати регістри</button>
+                        <button class="btn" id="btn-profile-eval">Оцінка профілю по якрах</button>
+                        <div id="register-scan-result" class="msg"></div>
+                    </div>
+                    <div class="card stub-page">
+                        <h3>RS485 / Modbus RTU</h3>
+                        <p class="msg info">Зарезервовано для нової розширеної плати. На поточній платі не реалізовано.</p>
+                    </div>
+                </section>
+
+                <!-- Network -->
+                <section id="section-network" class="section">
+                    <div class="section-header"><h2>Локальна мережа</h2></div>
+                    <div class="card">
+                        <h3>Wi-Fi</h3>
+                        <div class="form-group">
+                            <label>SSID</label>
+                            <input type="text" id="wifi-ssid" placeholder="Назва мережі">
+                        </div>
+                        <div class="form-group">
+                            <label>Пароль</label>
+                            <input type="password" id="wifi-password" placeholder="Пароль Wi-Fi">
+                        </div>
+                        <button class="btn btn-primary" id="btn-wifi-connect">Підключитися</button>
+                        <div id="wifi-status" class="msg"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Аварійна точка доступу (AP)</h3>
+                        <button class="btn" id="btn-ap-start">Увімкнути AP</button>
+                        <button class="btn" id="btn-ap-stop">Вимкнути AP</button>
+                        <div id="ap-status" class="msg info"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Діагностика</h3>
+                        <div class="form-group">
+                            <label>Адреса для ping</label>
+                            <input type="text" id="ping-host" placeholder="8.8.8.8">
+                        </div>
+                        <button class="btn" id="btn-ping">Перевірити</button>
+                        <div id="ping-result" class="msg"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Інформація</h3>
+                        <table class="table">
+                            <thead><tr><th>Параметр</th><th>Значення</th></tr></thead>
+                            <tbody id="network-info-body"></tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- Remote -->
+                <section id="section-remote" class="section">
+                    <div class="section-header"><h2>Віддалений доступ</h2></div>
+                    <div class="card stub-page">
+                        <h3>Tailscale (MicroLink)</h3>
+                        <p class="msg info">Зарезервовано для нової розширеної плати. На поточній платі не реалізовано.</p>
+                    </div>
+                    <div class="card stub-page">
+                        <h3>MQTT брокер</h3>
+                        <p class="msg info">Зарезервовано для нової розширеної плати. На поточній платі не реалізовано.</p>
+                    </div>
+                    <div class="card">
+                        <h3>Інформація</h3>
+                        <table class="table">
+                            <thead><tr><th>Сервіс</th><th>Статус</th></tr></thead>
+                            <tbody id="remote-services-body"></tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <!-- System -->
+                <section id="section-system" class="section">
+                    <div class="section-header"><h2>Система</h2></div>
+                    <div class="card">
+                        <h3>Обслуговування — Прошивка (OTA)</h3>
+                        <p class="small">Файл прошивки (.bin) завантажується з GitHub Releases.</p>
+                        <div class="form-group">
+                            <label>Файл прошивки</label>
+                            <input type="file" id="ota-file" accept=".bin">
+                        </div>
+                        <button class="btn btn-primary" id="btn-ota-upload">Оновити прошивку</button>
+                        <div id="ota-status" class="msg"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Лог — живий лог</h3>
+                        <div id="log-container" class="log-view"></div>
+                    </div>
+                    <div class="card">
+                        <h3>Пароль</h3>
+                        <div class="form-group">
+                            <label>Поточний пароль</label>
+                            <input type="password" id="cur-password" placeholder="Поточний пароль">
+                        </div>
+                        <div class="form-group">
+                            <label>Новий пароль</label>
+                            <input type="password" id="new-password2" placeholder="Новий пароль">
+                        </div>
+                        <div class="form-group">
+                            <label>Повторіть пароль</label>
+                            <input type="password" id="confirm-password2" placeholder="Повторіть пароль">
+                        </div>
+                        <button class="btn btn-primary" id="btn-password-change">Змінити пароль</button>
+                        <div id="password-status" class="msg"></div>
+                    </div>
+                    <div class="card">
+                        <h3>API відлагодження</h3>
+                        <button class="btn" id="btn-api-json">Отримати JSON</button>
+                        <button class="btn" id="btn-api-qr">QR-код підключення</button>
+                        <pre id="api-json-output" class="json-view"></pre>
+                        <div id="qr-code" class="qr-container"></div>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

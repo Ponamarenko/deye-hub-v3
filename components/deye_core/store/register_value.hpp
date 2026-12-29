@@ -39,6 +39,10 @@ struct RegisterValue {
     uint64_t get_age_ms(uint64_t now_ms) const {
         return (now_ms >= timestamp_ms) ? (now_ms - timestamp_ms) : 0;
     }
+
+    // Human-readable rendering of the stored value (no dynamic allocation in hot path;
+    // used for debug/UI JSON output).
+    std::string to_string() const;
 };
 
 struct RegisterMetadata {
