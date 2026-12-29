@@ -30,6 +30,22 @@ void Store::set_register_value(uint16_t address, std::variant<float, uint32_t, b
     }
 }
 
+void Store::add_register_value(uint16_t address, std::variant<float, uint32_t, bool> value,
+                               Quality quality, const std::string& description) {
+    // Update current value
+    set_register_value(address, value, quality, description);
+
+    // Append to history (newest first)
+    RegisterValue entry(address, value, quality, description);
+    auto& history = history_[address];
+    history.push_back(entry);
+
+    // Drop oldest entries beyond kMaxHistoryEntries
+    if (history.size() > kMaxHistoryEntries) {
+        history.erase(history.begin());
+    }
+}
+
 void Store::set_register_value(uint16_t address, std::variant<float, uint32_t, bool> value, 
                               Quality quality) {
     set_register_value(address, value, quality, "");
@@ -56,6 +72,7 @@ const RegisterMetadata* Store::get_metadata(uint16_t address) const {
 void Store::clear() {
     register_values_.clear();
     metadata_.clear();
+    history_.clear();
 }
 
 size_t Store::size() const {
@@ -86,6 +103,38 @@ std::vector<uint16_t> Store::get_addresses_by_quality(Quality quality) const {
         }
     }
     return addresses;
+}
+
+std::vector<RegisterValue> Store::get_history(uint16_t address,
+                                              size_t max_entries) const {
+    std::vector<RegisterValue> result;
+    auto it = history_.find(address);
+    if (it == history_.end()) {
+        return result;
+    }
+    const auto& history = it->second;
+    // history is newest-first already
+    size_t count = history.size();
+    if (max_entries > 0 && count > max_entries) {
+        count = max_entries;
+    }
+    result.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        result.push_back(history[i]);
+    }
+    return result;
+}
+
+size_t Store::get_history_size(uint16_t address) const {
+    auto it = history_.find(address);
+    return it != history_.end() ? it->second.size() : 0;
+}
+
+void Store::clear_history(uint16_t address) {
+    auto it = history_.find(address);
+    if (it != history_.end()) {
+        it->second.clear();
+    }
 }
 
 size_t Store::get_count_by_quality(Quality quality) const {

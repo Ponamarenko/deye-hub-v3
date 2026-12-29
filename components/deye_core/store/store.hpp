@@ -22,10 +22,25 @@ public:
                            Quality quality = Quality::Good);
     void set_register_value(uint16_t address, std::variant<float, uint32_t, bool> value, 
                            Quality quality, const std::string& description);
-    
+
+    // Add a value to the history and update the current value (adapted from v1.7.x Store::add).
+    // Keeps at most kMaxHistoryEntries entries per address; older entries are dropped.
+    void add_register_value(uint16_t address, std::variant<float, uint32_t, bool> value,
+                            Quality quality = Quality::Good,
+                            const std::string& description = "");
+
     const RegisterValue* get_register_value(uint16_t address) const;
     bool has_register_value(uint16_t address) const;
-    
+
+    // History (adapted from v1.7.x Store::get_all / Store::get_latest).
+    // Returns history newest-first. max_entries=0 means all stored entries.
+    std::vector<RegisterValue> get_history(uint16_t address,
+                                           size_t max_entries = 0) const;
+    size_t get_history_size(uint16_t address) const;
+    void clear_history(uint16_t address);
+
+    static constexpr size_t kMaxHistoryEntries = 10;
+
     // Metadata operations
     void add_metadata(const RegisterMetadata& metadata);
     const RegisterMetadata* get_metadata(uint16_t address) const;
@@ -52,6 +67,8 @@ public:
 private:
     RegisterMap register_values_;
     MetadataMap metadata_;
+    using HistoryMap = std::unordered_map<uint16_t, std::vector<RegisterValue>>;
+    HistoryMap history_;
     
     RegisterValue* get_register_value_internal(uint16_t address);
 };
