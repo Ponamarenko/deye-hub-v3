@@ -31,7 +31,7 @@ extern "C" void app_main(void) {
     deye::Scheduler scheduler;
 
     deye::WebServer web_server;
-    if (web_server.start(&store, 8080) != 0) {
+    if (web_server.start(&store, 8765) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
