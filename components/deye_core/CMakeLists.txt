@@ -13,7 +13,8 @@ idf_component_register(
         "link/solarman_v5_link.cpp"
         "transport/transport_factory.cpp"
         "protocol/v5.cpp"
-    INCLUDE_DIRS "."
+        "modbus/modbus.cpp"
+    INCLUDE_DIRS "." "modbus"
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
