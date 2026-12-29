@@ -162,9 +162,11 @@ jobs:
           idf.py size | tee /project/release/IDF_SIZE.txt
           echo "" >> /project/release/RELEASE_NOTES_RU.md
           echo "## idf.py size" >> /project/release/RELEASE_NOTES_RU.md
-          echo "```" >> /project/release/RELEASE_NOTES_RU.md
+          # Use octal escapes for backticks: literal backticks inside bash -c '...'
+          # would be interpreted as command substitution.
+          printf '\140\140\140\n' >> /project/release/RELEASE_NOTES_RU.md
           cat /project/release/IDF_SIZE.txt >> /project/release/RELEASE_NOTES_RU.md
-          echo "```" >> /project/release/RELEASE_NOTES_RU.md
+          printf '\140\140\140\n' >> /project/release/RELEASE_NOTES_RU.md
 
           # App slot from partitions.csv: factory at 0x10000, size 0x3f0000.
           APP_SLOT_SIZE=0x3f0000
