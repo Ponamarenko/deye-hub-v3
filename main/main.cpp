@@ -3,6 +3,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_system.h"
 
@@ -11,18 +12,18 @@
 #include "link/solarman_v5_link.hpp"
 #include "link/retry_policy.hpp"
 #include "link/transport_budget.hpp"
-#include "web_server/web_server.hpp"
+#include "web_server.hpp"
 
 namespace {
 constexpr const char* kTag = "deye_hub_v3";
-constexpr const char* kVersion = "v3.0.0-dev.1";
 } // namespace
 
 extern "C" void app_main(void) {
+    const esp_app_desc_t* app_desc = esp_app_get_description();
     ESP_LOGI(kTag, "Deye Hub v3");
-    ESP_LOGI(kTag, "version=%s", kVersion);
+    ESP_LOGI(kTag, "version=%s", app_desc ? app_desc->version : "unknown");
     ESP_LOGI(kTag, "core: scheduler/store/link (Solarman V5 codec, read-only)");
-    ESP_LOGI(kTag, "web: HTTP server + WebSocket on port 80");
+    ESP_LOGI(kTag, "web: HTTP server + WebSocket on port 8765");
 
     deye::Store store;
     deye::RetryPolicy retry_policy;
@@ -45,6 +46,7 @@ extern "C" void app_main(void) {
         now_ms += 1000;
         ++ticks;
         if ((ticks % 30U) == 0U) {
+            web_server.broadcast_registers();
             ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu",
                      ticks, scheduler.get_pending_requests_count(), store.size());
         }

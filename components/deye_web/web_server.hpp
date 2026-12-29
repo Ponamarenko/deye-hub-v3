@@ -27,6 +27,9 @@ public:
     // True while the server is running.
     bool is_running() const;
 
+    // Send a Store snapshot to all connected WebSocket clients.
+    void broadcast_registers();
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
