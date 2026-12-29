@@ -48,20 +48,15 @@ std::vector<std::string> split_csv_line(const std::string& line) {
 }
 
 std::vector<CsvRow> load_registers_csv() {
-    // tests/host binary runs from build dir; source path provided via compile definition fallback.
-    const char* paths[] = {
-        "../../registers/registers.csv",
-        "../registers/registers.csv",
-        "registers/registers.csv",
-        nullptr
-    };
-    std::ifstream in;
-    for (int i = 0; paths[i]; ++i) {
-        in.open(paths[i]);
-        if (in.good()) break;
-        in.clear();
-    }
-    EXPECT_TRUE(in.good()) << "registers/registers.csv not found from test working dir";
+    // Path to registers CSV passed from CMake via DEYE_REPO_ROOT compile definition.
+#ifndef DEYE_REPO_ROOT
+#error "DEYE_REPO_ROOT must be defined by CMake (path to repository root)"
+#endif
+#define DEYE_STRINGIFY_INTERNAL(x) #x
+#define DEYE_STRINGIFY(x) DEYE_STRINGIFY_INTERNAL(x)
+    std::string csv_path = std::string(DEYE_STRINGIFY(DEYE_REPO_ROOT)) + "/registers/registers.csv";
+    std::ifstream in(csv_path);
+    EXPECT_TRUE(in.good()) << "registers/registers.csv not found at " << csv_path;
     std::vector<CsvRow> rows;
     std::string line;
     while (std::getline(in, line)) {

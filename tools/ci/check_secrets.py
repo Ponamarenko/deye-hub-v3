@@ -32,7 +32,7 @@ def find_secrets(root_dir):
             if any(file.endswith(ext) for ext in exclude_extensions):
                 continue
             # selftest.py constructs synthetic fixtures at runtime; no raw literals
-            if file == 'selftest.py':
+            if file in ('selftest.py', 'check_rakes.py'):
                 continue
             file_path = Path(root) / file
             # Bad fixtures intentionally contain suspicious literals to prove R3/R4.

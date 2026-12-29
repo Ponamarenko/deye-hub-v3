@@ -90,6 +90,7 @@ target_link_libraries(test_budget gtest gtest_main)
 # Store register map test
 add_executable(test_register_map test_register_map.cpp ${STORE_SOURCES})
 target_link_libraries(test_register_map gtest gtest_main)
+target_compile_definitions(test_register_map PRIVATE "DEYE_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 # V5 frames test (uses protocol + simulator)
 set(V5_FRAMES_SOURCES
