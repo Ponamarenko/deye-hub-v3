@@ -102,8 +102,8 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 
 ### Сервер разработки (devos)
 
-- Host: `192.168.25.225`, порт `22`, пользователь `root`, аутентификация по SSH-ключу (пароль не нужен)
-- ОС: Debian GNU/Linux 13 (trixie), hostname `devos`, ядро `6.12.121+deb13-amd64 x86_64`
+- Хостнейм: `devos`, порт `22`, пользователь `root`, аутентификация по SSH-ключу (пароль не нужен; IP и параметры доступа хранятся у владельца и в памяти агента, не в репозитории — см. `AGENTS.md` §7)
+- ОС: Debian GNU/Linux 13 (trixie), ядро `6.12.121+deb13-amd64 x86_64`
 - Инструменты: `git 2.47.3`, `cmake 3.31.6`, `ninja 1.12.1`, `docker 29.10.2`, `pio /usr/local/bin/pio`, ESP-IDF v6.3 (`/opt/esp-idf`, `idf.py /opt/esp-idf/tools/idf.py`)
 - **По возможности всю разработку и компиляцию ведём на этом сервере.**
 
@@ -135,7 +135,7 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version) and
 
 ## Work Log
 
-- **2026-12-28** — Сборка прошивки на сервере `devos` (192.168.25.225, root, SSH-ключ, Debian 13 trixie, ESP-IDF v6.3):
+- **2026-12-28** — Сборка прошивки на сервере `devos` (root, SSH-ключ, Debian 13 trixie, ESP-IDF v6.3):
   * `git clone https://github.com/Ponamarenko/deye-hub-v3.git` на `/tmp/deye-hub-v3`, ветка `main`, коммит `0605b17`.
   * `idf.py set-target esp32s3` → `idf.py build` прошёл успешно (1168/1168 ninja шагов).
   * Бинарники: `deye_hub_v3.bin` (203 616 байт, SHA-256 `120aad68...`), `bootloader/bootloader.bin` (20 688 байт, SHA-256 `2e4e1aa6...`), `partition_table/partition-table.bin` (3 072 байт, SHA-256 `7f00b6c0...`).
