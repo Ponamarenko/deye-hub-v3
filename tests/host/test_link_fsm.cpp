@@ -56,37 +56,46 @@ TEST_F(LinkFsmTest, ConnectEventFromDisconnected) {
     EXPECT_TRUE(fsm_->is_connecting());
 }
 
-TEST_F(LinkFsmTest, ConnectionSuccessFromConnecting) {
+TEST_F(LinkFsmTest, ConnectionSuccessFromConnectingGoesToQuiet) {
     fsm_->set_state_callback(state_callback, this);
 
     // First transition to connecting
     LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
+    EXPECT_EQ(fsm_->get_current_state(), LinkState::Connecting);
 
-    // Then to connected
+    // Then to quiet (not directly connected)
     state_changed = false;
     fsm_->handle_event(LinkEvent::ConnectionSuccess, context);
+    EXPECT_TRUE(state_changed);
+    EXPECT_EQ(fsm_->get_current_state(), LinkState::Quiet);
+    EXPECT_TRUE(fsm_->is_quiet());
+    EXPECT_FALSE(fsm_->is_connected());
 
+    // QuietDone -> connected
+    state_changed = false;
+    fsm_->handle_event(LinkEvent::QuietDone, context);
     EXPECT_TRUE(state_changed);
     EXPECT_EQ(fsm_->get_current_state(), LinkState::Connected);
     EXPECT_TRUE(fsm_->is_connected());
 }
 
-TEST_F(LinkFsmTest, ConnectionFailureFromConnecting) {
+TEST_F(LinkFsmTest, ConnectionFailureFromConnectingGoesToCooldown) {
     fsm_->set_state_callback(state_callback, this);
 
     // First transition to connecting
     LinkContext context{};
     fsm_->handle_event(LinkEvent::Connect, context);
 
-    // Then to error
+    // Then to cooldown (not error)
     state_changed = false;
     context.error_message = "Connection timeout";
     fsm_->handle_event(LinkEvent::ConnectionFailure, context);
 
     EXPECT_TRUE(state_changed);
-    EXPECT_EQ(fsm_->get_current_state(), LinkState::Error);
-    EXPECT_TRUE(fsm_->is_error());
+    EXPECT_EQ(fsm_->get_current_state(), LinkState::Cooldown);
+    EXPECT_TRUE(fsm_->is_cooldown());
+    EXPECT_FALSE(fsm_->is_error());
 }
 
 TEST_F(LinkFsmTest, DisconnectFromConnected) {

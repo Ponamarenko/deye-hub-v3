@@ -1,4 +1,5 @@
 #include "link_fsm.hpp"
+#include "retry_policy.hpp"
 
 namespace deye {
 
@@ -30,25 +31,108 @@ void LinkFsm::handle_event(LinkEvent event, const LinkContext& context) {
         event_callback_(event, context, event_user_data_);
     }
 
-    switch (event) {
-        case LinkEvent::Connect:
-            handle_connect_event(context);
+    LinkState from = current_state_;
+    LinkState to = from;
+
+    switch (current_state_) {
+        case LinkState::Disconnected:
+            if (event == LinkEvent::Connect) {
+                to = LinkState::Connecting;
+            }
             break;
-        case LinkEvent::Disconnect:
-            handle_disconnect_event(context);
+
+        case LinkState::Connecting:
+            if (event == LinkEvent::ConnectionSuccess) {
+                to = LinkState::Quiet;
+            } else if (event == LinkEvent::ConnectionFailure) {
+                to = LinkState::Cooldown;
+            } else if (event == LinkEvent::Disconnect ||
+                       event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            }
             break;
-        case LinkEvent::ConnectionSuccess:
-            handle_connection_success_event(context);
+
+        case LinkState::Quiet:
+            if (event == LinkEvent::QuietDone) {
+                to = LinkState::Connected;
+            } else if (event == LinkEvent::Disconnect ||
+                       event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            }
             break;
-        case LinkEvent::ConnectionFailure:
-            handle_connection_failure_event(context);
+
+        case LinkState::Connected:
+            if (event == LinkEvent::RequestOk) {
+                to = LinkState::Connected;
+                context_ = context;
+            } else if (event == LinkEvent::RequestStale ||
+                       event == LinkEvent::RequestTimeout ||
+                       event == LinkEvent::RequestCrcError) {
+                to = LinkState::Degraded;
+            } else if (event == LinkEvent::Disconnect ||
+                       event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            } else if (event == LinkEvent::DataReceived ||
+                       event == LinkEvent::DataSent) {
+                context_ = context;
+            }
             break;
-        case LinkEvent::DataReceived:
-            handle_data_received_event(context);
+
+        case LinkState::Degraded:
+            if (event == LinkEvent::RequestOk) {
+                to = LinkState::Connected;
+            } else if (event == LinkEvent::Disconnect ||
+                       event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            } else if (event == LinkEvent::RequestTimeout ||
+                       event == LinkEvent::RequestCrcError) {
+                to = LinkState::Cooldown;
+            }
             break;
-        case LinkEvent::DataSent:
-            handle_data_sent_event(context);
+
+        case LinkState::Cooldown:
+            if (event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            }
+            // Cooldown → Reconnect is driven by tick(now_ms)
             break;
+
+        case LinkState::Reconnect:
+            if (event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            }
+            break;
+
+        case LinkState::Error:
+            if (event == LinkEvent::Disconnect ||
+                event == LinkEvent::CloseRequested) {
+                to = LinkState::Disconnected;
+            }
+            break;
+    }
+
+    if (to != from) {
+        transition_to(to);
+    }
+
+    // Update context for informational events
+    if (event == LinkEvent::DataReceived || event == LinkEvent::DataSent ||
+        event == LinkEvent::RequestOk) {
+        context_ = context;
+    }
+}
+
+void LinkFsm::tick(uint64_t now_ms) {
+    // Drive Cooldown -> Reconnect after the retry cooldown period
+    if (current_state_ == LinkState::Cooldown && retry_policy_ != nullptr) {
+        if (!retry_policy_->cooldown_active(now_ms)) {
+            transition_to(LinkState::Reconnect);
+        }
+    }
+
+    // Drive Reconnect -> Connecting (attempt a new connection)
+    if (current_state_ == LinkState::Reconnect) {
+        transition_to(LinkState::Connecting);
     }
 }
 
@@ -64,8 +148,20 @@ bool LinkFsm::is_connecting() const {
     return current_state_ == LinkState::Connecting;
 }
 
+bool LinkFsm::is_quiet() const {
+    return current_state_ == LinkState::Quiet;
+}
+
 bool LinkFsm::is_disconnected() const {
     return current_state_ == LinkState::Disconnected;
+}
+
+bool LinkFsm::is_degraded() const {
+    return current_state_ == LinkState::Degraded;
+}
+
+bool LinkFsm::is_cooldown() const {
+    return current_state_ == LinkState::Cooldown;
 }
 
 bool LinkFsm::is_error() const {
@@ -82,47 +178,6 @@ void LinkFsm::transition_to(LinkState new_state) {
 
     if (state_callback_) {
         state_callback_(old_state, new_state, state_user_data_);
-    }
-}
-
-void LinkFsm::handle_connect_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Disconnected || current_state_ == LinkState::Error) {
-        transition_to(LinkState::Connecting);
-        context_ = context;
-    }
-}
-
-void LinkFsm::handle_disconnect_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Connected || current_state_ == LinkState::Connecting) {
-        transition_to(LinkState::Disconnected);
-        context_ = context;
-    }
-}
-
-void LinkFsm::handle_connection_success_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Connecting) {
-        transition_to(LinkState::Connected);
-        context_ = context;
-    }
-}
-
-void LinkFsm::handle_connection_failure_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Connecting) {
-        transition_to(LinkState::Error);
-        context_ = context;
-        context_.error_message = "Connection failed";
-    }
-}
-
-void LinkFsm::handle_data_received_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Connected) {
-        context_ = context;
-    }
-}
-
-void LinkFsm::handle_data_sent_event(const LinkContext& context) {
-    if (current_state_ == LinkState::Connected) {
-        context_ = context;
     }
 }
 

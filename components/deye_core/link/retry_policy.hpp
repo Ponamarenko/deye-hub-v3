@@ -35,9 +35,19 @@ public:
 
     const Config& get_config() const;
 
+    // Record that a timeout occurred at now_ms (for cooldown tracking).
+    void note_timeout(uint64_t now_ms);
+
+    // Is the cooldown still active at now_ms? Returns true if a new attempt
+    // should not be made yet (adapted from v1.7.x RetryPolicy).
+    bool cooldown_active(uint64_t now_ms) const;
+
 private:
     Config config_;
     uint32_t current_attempt_;
+    uint64_t last_timeout_ms_ = 0;
+
+    static constexpr uint64_t kCooldownMs = 1000;
 
     uint32_t calculate_delay_ms(uint32_t attempt_count) const;
 };

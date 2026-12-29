@@ -28,6 +28,15 @@ const RetryPolicy::Config& RetryPolicy::get_config() const {
     return config_;
 }
 
+void RetryPolicy::note_timeout(uint64_t now_ms) {
+    last_timeout_ms_ = now_ms;
+}
+
+bool RetryPolicy::cooldown_active(uint64_t now_ms) const {
+    if (last_timeout_ms_ == 0) return false;
+    return (now_ms - last_timeout_ms_) < kCooldownMs;
+}
+
 uint32_t RetryPolicy::calculate_delay_ms(uint32_t attempt_count) const {
     if (attempt_count == 0) {
         return 0;
