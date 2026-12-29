@@ -67,5 +67,5 @@ lp1,0x013C,bms_pack_temp_1,s16,1,raw,"",ro,owner_app,app-map,"Scale not confirme
 lp1,0x013D,bms_pack_temp_2,s16,1,raw,"",ro,owner_app,app-map,"Scale not confirmed"
 lp1,0x013E,bms_pack_soc_1,u16,1,1,%,ro,owner_app,app-map,"Scale not confirmed"
 lp1,0x013F,bms_pack_soc_2,u16,1,1,%,ro,owner_app,app-map,"Scale not confirmed"
-lp1,0x0140,bms_pack_soh,u16,1,1,%,ro,owner_app,confirmed,""
+lp1,0x0140,bms_pack_soh,u16,1,1,%,ro,owner_app,unknown,"Scale not confirmed"
 lp1,0x0141,bms_pack_cycles,u32le,2,1,"",ro,owner_app,app-map,"Scale not confirmed"
