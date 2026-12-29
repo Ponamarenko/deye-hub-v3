@@ -15,9 +15,10 @@ public:
     WebServer();
     ~WebServer();
 
-    // Start the server on port 80. Store pointer is non-owning; caller keeps it alive.
+    // Start the server on a given port (default 8080 — non-standard, no root required).
+    // Store pointer is non-owning; caller keeps it alive.
     // Returns 0 on success, non-zero on failure.
-    int start(Store* store, uint16_t port = 80);
+    int start(Store* store, uint16_t port = 8080);
 
     // Stop the server.
     void stop();
