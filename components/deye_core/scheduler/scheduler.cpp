@@ -87,11 +87,7 @@ void Scheduler::tick(uint64_t now_ms) {
         return;
     }
 
-    // Process requests at interval
-    if (now_ms - last_tick_time_ms_ >= interval_ms_) {
-        process_requests(now_ms);
-        last_tick_time_ms_ = now_ms;
-    }
+    process_requests(now_ms);
 }
 
 void Scheduler::process_requests(uint64_t now_ms) {
@@ -100,13 +96,22 @@ void Scheduler::process_requests(uint64_t now_ms) {
         return;
     }
 
-    // Get next request from queue
-    if (request_queue_.empty()) {
+    // Find the first due request (respecting per-request next_request_ms)
+    auto it = request_queue_.begin();
+    while (it != request_queue_.end()) {
+        if (it->request.interval_ms > 0 && now_ms < it->request.next_request_ms) {
+            ++it;  // not due yet
+            continue;
+        }
+        break;
+    }
+
+    if (it == request_queue_.end()) {
         return;
     }
 
-    RequestEntry entry = request_queue_.front();
-    request_queue_.erase(request_queue_.begin());
+    RequestEntry entry = *it;
+    request_queue_.erase(it);
 
     // Process request synchronously (no threads)
     entry.started_at_ms = now_ms;
@@ -119,15 +124,43 @@ void Scheduler::process_requests(uint64_t now_ms) {
     if (request_processor_) {
         if (request_processor_(entry.request, result)) {
             entry.request.mark_completed(result, now_ms);
+
+            // Reschedule if this is a repeating request
+            if (entry.request.interval_ms > 0) {
+                entry.request.next_request_ms = now_ms + entry.request.interval_ms;
+                entry.request.status = RequestStatus::Pending;
+                entry.request.executed_at_ms = 0;
+                entry.request.completed_at_ms = 0;
+                // Re-insert into queue (will be sorted by priority)
+                request_queue_.push_back(entry);
+                sort_queue_by_priority();
+            }
             complete_request(entry, result);
         } else {
             entry.request.mark_failed(result.error_message, now_ms);
+            // Reschedule failed repeating requests too
+            if (entry.request.interval_ms > 0) {
+                entry.request.next_request_ms = now_ms + entry.request.interval_ms;
+                entry.request.status = RequestStatus::Pending;
+                entry.request.executed_at_ms = 0;
+                entry.request.completed_at_ms = 0;
+                request_queue_.push_back(entry);
+                sort_queue_by_priority();
+            }
             complete_request(entry, result);
         }
     } else {
         // No processor: mark as completed with default result
         result.success = true;
         entry.request.mark_completed(result, now_ms);
+        if (entry.request.interval_ms > 0) {
+            entry.request.next_request_ms = now_ms + entry.request.interval_ms;
+            entry.request.status = RequestStatus::Pending;
+            entry.request.executed_at_ms = 0;
+            entry.request.completed_at_ms = 0;
+            request_queue_.push_back(entry);
+            sort_queue_by_priority();
+        }
         complete_request(entry, result);
     }
 }

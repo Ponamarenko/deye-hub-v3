@@ -43,6 +43,8 @@ struct Request {
     uint64_t created_at_ms = 0;
     uint64_t executed_at_ms = 0;
     uint64_t completed_at_ms = 0;
+    uint64_t next_request_ms = 0;   // next time this request may be executed
+    uint32_t interval_ms = 0;       // poll interval (0 = one-shot)
     RequestResult result;
     uint32_t retry_count = 0;
     std::string description;

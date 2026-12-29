@@ -11,7 +11,11 @@ class RetryPolicy;
 enum class LinkState {
     Disconnected,
     Connecting,
+    Quiet,
     Connected,
+    Degraded,
+    Cooldown,
+    Reconnect,
     Error
 };
 
@@ -21,7 +25,14 @@ enum class LinkEvent {
     ConnectionSuccess,
     ConnectionFailure,
     DataReceived,
-    DataSent
+    DataSent,
+    RequestSent,
+    RequestOk,
+    RequestStale,
+    RequestTimeout,
+    RequestCrcError,
+    QuietDone,
+    CloseRequested
 };
 
 struct LinkContext {
@@ -47,10 +58,17 @@ public:
 
     bool is_connected() const;
     bool is_connecting() const;
+    bool is_quiet() const;
     bool is_disconnected() const;
+    bool is_degraded() const;
+    bool is_cooldown() const;
     bool is_error() const;
 
     const LinkContext& get_context() const;
+
+    // Advance time-driven state transitions (Cooldown -> Reconnect -> Connecting).
+    // Called from the HAL tick loop with monotonic ms.
+    void tick(uint64_t now_ms);
 
 private:
     LinkState current_state_;
@@ -62,12 +80,6 @@ private:
     void* event_user_data_;
 
     void transition_to(LinkState new_state);
-    void handle_connect_event(const LinkContext& context);
-    void handle_disconnect_event(const LinkContext& context);
-    void handle_connection_success_event(const LinkContext& context);
-    void handle_connection_failure_event(const LinkContext& context);
-    void handle_data_received_event(const LinkContext& context);
-    void handle_data_sent_event(const LinkContext& context);
 };
 
 } // namespace deye
