@@ -4,7 +4,6 @@
 
 #include "esp_log.h"
 #include "lwip/err.h"
-#include "lwip/fcntl.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 
