@@ -3,13 +3,10 @@
 #include <cstring>
 
 #include "esp_log.h"
-#include "lwip/dns.h"
 #include "lwip/err.h"
 #include "lwip/fcntl.h"
 #include "lwip/netdb.h"
-#include "lwip/select.h"
 #include "lwip/sockets.h"
-#include "lwip/sys.h"
 
 namespace deye_hal {
 
@@ -35,17 +32,17 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
         ESP_LOGE(kTag, "connect: cannot resolve host=%s port=%u", host, port);
         return false;
     }
-    addr.sin_port = lwip_htons(port);
+    addr.sin_port = htons(port);
 
-    sockfd_ = lwip_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockfd_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sockfd_ < 0) {
         ESP_LOGE(kTag, "connect: socket() failed errno=%d", errno);
         return false;
     }
 
     // Non-blocking connect with timeout via select.
-    int flags = lwip_fcntl(sockfd_, F_GETFL, 0);
-    lwip_fcntl(sockfd_, F_SETFL, flags | O_NONBLOCK);
+    int flags = fcntl(sockfd_, F_GETFL, 0);
+    fcntl(sockfd_, F_SETFL, flags | O_NONBLOCK);
 
     int rc = lwip_connect(sockfd_, reinterpret_cast<struct sockaddr*>(&addr),
                           sizeof(addr));
@@ -64,7 +61,7 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
         tv.tv_sec = timeout_ms / 1000;
         tv.tv_usec = (timeout_ms % 1000) * 1000;
 
-        rc = lwip_select(sockfd_ + 1, nullptr, &wfds, nullptr, &tv);
+        rc = select(sockfd_ + 1, nullptr, &wfds, nullptr, &tv);
         if (rc <= 0) {
             ESP_LOGE(kTag, "connect: select timed out or error rc=%d errno=%d",
                      rc, errno);
@@ -74,7 +71,7 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
 
         int so_error = 0;
         socklen_t len = sizeof(so_error);
-        lwip_getsockopt(sockfd_, SOL_SOCKET, SO_ERROR, &so_error, &len);
+        getsockopt(sockfd_, SOL_SOCKET, SO_ERROR, &so_error, &len);
         if (so_error != 0) {
             ESP_LOGE(kTag, "connect: SO_ERROR=%d", so_error);
             close_socket();
@@ -83,12 +80,12 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
     }
 
     // Restore blocking mode with receive timeout.
-    lwip_fcntl(sockfd_, F_SETFL, flags & ~O_NONBLOCK);
+    fcntl(sockfd_, F_SETFL, flags & ~O_NONBLOCK);
 
     struct timeval rcv_tv;
     rcv_tv.tv_sec = timeout_ms / 1000;
     rcv_tv.tv_usec = (timeout_ms % 1000) * 1000;
-    lwip_setsockopt(sockfd_, SOL_SOCKET, SO_RCVTIMEO, &rcv_tv, sizeof(rcv_tv));
+    setsockopt(sockfd_, SOL_SOCKET, SO_RCVTIMEO, &rcv_tv, sizeof(rcv_tv));
 
     connected_ = true;
     ESP_LOGI(kTag, "connected to %s:%u", host, port);
@@ -115,7 +112,7 @@ int TcpSocket::recv(uint8_t* buf, size_t len, uint32_t timeout_ms) {
     struct timeval rcv_tv;
     rcv_tv.tv_sec = timeout_ms / 1000;
     rcv_tv.tv_usec = (timeout_ms % 1000) * 1000;
-    lwip_setsockopt(sockfd_, SOL_SOCKET, SO_RCVTIMEO, &rcv_tv, sizeof(rcv_tv));
+    setsockopt(sockfd_, SOL_SOCKET, SO_RCVTIMEO, &rcv_tv, sizeof(rcv_tv));
 
     ssize_t n = lwip_recv(sockfd_, buf, len, 0);
     if (n < 0) {
