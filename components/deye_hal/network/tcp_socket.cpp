@@ -3,8 +3,6 @@
 #include <cstring>
 
 #include "esp_log.h"
-#include "esp_netif.h"
-#include "esp_system.h"
 #include "lwip/dns.h"
 #include "lwip/err.h"
 #include "lwip/fcntl.h"
