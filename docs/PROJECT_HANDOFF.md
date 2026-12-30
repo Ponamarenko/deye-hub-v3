@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `fix/lwip-netif-init` (от `main` `bc938cb`); подготовка `v3.0.0-dev.5`
-**Version:** `v3.0.0-dev.5` (`version.txt` bumped in fix branch; последний опубликованный
-выпуск — `v3.0.0-dev.4`, tag `v3.0.0-dev.4` → `64f3501`, пре-релиз, 11 ассетов)
+**Branch:** `main` (commit `559eae5`, PR #28 merged); `v3.0.0-dev.5` released
+**Version:** `v3.0.0-dev.5` (tag → `559eae5`, пре-релиз опубликован workflow `release.yml`,
+11 ассетов)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
 этап 1 (NVS config/auth, PR #23), этап 3 (TCP IStream, PR #24) merged
 
@@ -241,6 +241,18 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
   `main/CMakeLists.txt`, empty-host guard in `TcpSocket::connect()`. Version bumped to
   `v3.0.0-dev.5` in `version.txt`, `README.md`, `RELEASE_NOTES.md`, handoff updated.
   Fix verified by CI build/host tests; **на плате не проверено** (требуется новая прошивка).
+  Published pre-release `v3.0.0-dev.5` via `release.yml` (`workflow_dispatch`, run
+  https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>:
+  `validate-tag`, `build-release`, `create-release` — success), owner approved running
+  the workflow via CLI on their behalf (AGENTS.md §2.3, no `gh release create`).
+  Release: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.5
+  (11 assets, `isPrerelease: true`, including `ota_data_initial.bin` 8192 B).
+  Verified: `sha256sum -c SHA256SUMS.txt` — 10/10 files OK;
+  `deye-hub-v3-v3.0.0-dev.5-full.bin` = 794 816 B, SHA-256
+  `2291f9d88bb9d1dff628bbbd497b81743d51cddb08f0065681973033542ea1da`;
+  `app.bin` = 663 744 B (`0xa20c0`), factory slot `0x1e0000` (1 302 336 B free);
+  `esptool image_info` — `Checksum: valid`, `Validation Hash: valid` for full.bin,
+  app.bin, bootloader.bin. Hardware validation of the fix: **не проверено**.
 
 - **2026-12-30** — Published pre-release `v3.0.0-dev.4` via `release.yml`
   (`workflow_dispatch`, run https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>:
