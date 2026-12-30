@@ -3,6 +3,7 @@
 #include "link_fsm.hpp"
 #include "retry_policy.hpp"
 #include "transport_budget.hpp"
+#include "../transport/ibyte_stream.hpp"
 #include "../store/register_value.hpp"
 #include "../scheduler/request.hpp"
 #include <cstddef>
@@ -12,13 +13,6 @@
 
 namespace deye {
 
-class IByteStream {
-public:
-    virtual ~IByteStream() = default;
-    virtual bool write(const uint8_t* data, size_t len) = 0;
-};
-
-// ILink — чистый интерфейс связи. Реализации не используют исключения в горячем пути.
 class ILink {
 public:
     virtual ~ILink() = default;
