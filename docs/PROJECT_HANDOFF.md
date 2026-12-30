@@ -177,7 +177,11 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 - Hardware test of `v3.0.0-dev.4` showed a boot loop caused by uninitialized lwIP
   (`assert failed: tcpip_send_msg_wait_sem ... (Invalid mbox)`); fixed in PR #28
   via `esp_netif_init()` + empty-host guard in `TcpSocket::connect()`.
-  Boot-loop fix hardware-confirmed by owner on `v3.0.0-dev.5` (`alive ticks=30` at 29496 ms).
+  `Invalid mbox` crash hardware-confirmed fixed by owner on `v3.0.0-dev.5`
+  (`alive ticks=30` at 29496 ms), **however** extended log showed another reboot
+  after ~240 s (`alive ticks=240` at 239497 ms → fresh `esp_image` boot at 278 ms).
+  Cause of this reboot is **не диагностирован**: full boot reason / panic lines requested
+  from owner (see work log 2026-12-30, extended log).
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
   secret-like literals; CI checks accept an optional root path argument for self-testing.
 
@@ -235,6 +239,17 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — Extended owner log of `v3.0.0-dev.5`: `alive ticks=30/60/.../240`
+  (up to `239497` ms), then a new boot (`I (278) esp_image: segment 3: paddr=000b055c
+  vaddr=3fc934`), then `alive ticks=30/60/90/120` again. So the board **не работает
+  стабильно**: `Invalid mbox` crash is gone, but a periodic/one-off reboot after ~240 s
+  remains. The pasted fragment has no `rst:0x...`, `Guru Meditation Error`,
+  `assert failed`, `Brownout detector was triggered` or `Watchdog timeout` lines, so
+  reboot cause is **не установлен**; гипотезы (watchdog, brownout USB, внешний сброс)
+  требуют проверки по полному логу. Owner asked to provide the lines immediately before
+  the `esp_image` boot banner. `link_state=0` (`Disconnected`) and `store_size=0` remain
+  expected (host empty, Wi-Fi not brought up yet).
 
 - **2026-12-30** — Owner flashed `v3.0.0-dev.5` (`deye-hub-v3-v3.0.0-dev.5-full.bin`
   at `0x0`, `esptool --erase-all`, `DIO`/40 MHz/4 MB, `COM7`) and provided serial log
