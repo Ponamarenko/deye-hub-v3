@@ -75,6 +75,7 @@ target_link_libraries(test_transport gtest gtest_main)
 
 add_executable(test_tcp_transport test_tcp_transport.cpp ${TRANSPORT_SOURCES})
 target_link_libraries(test_tcp_transport gtest gtest_main)
+target_compile_options(test_tcp_transport PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Werror)
 
 set(SIM_SOURCES
     ../../sim/lsw5_simulator.cpp
