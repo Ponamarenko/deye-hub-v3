@@ -3,8 +3,9 @@
 idf_component_register(
     SRCS "hal_placeholder.cpp"
          "nvs_config_store.cpp"
-    INCLUDE_DIRS "."
-    REQUIRES nvs_flash deye_config
+         "network/tcp_socket.cpp"
+    INCLUDE_DIRS "." "network"
+    REQUIRES nvs_flash deye_config lwip deye_core
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

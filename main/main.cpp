@@ -1,5 +1,6 @@
 #include <cinttypes>
 #include <cstdio>
+#include <memory>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -13,7 +14,9 @@
 #include "link/retry_policy.hpp"
 #include "link/transport_budget.hpp"
 #include "config.hpp"
+#include "transport/tcp_transport.hpp"
 #include "nvs_config_store.hpp"
+#include "network/tcp_socket.hpp"
 #include "web_server.hpp"
 
 namespace {
@@ -30,13 +33,28 @@ extern "C" void app_main(void) {
     deye::Store store;
     deye::RetryPolicy retry_policy;
     deye::TransportBudget budget;
-    deye::SolarmanV5Link link(&retry_policy, &budget, "test-device");
     deye::Scheduler scheduler;
+    deye::SolarmanV5Link link(&retry_policy, &budget, "test-device");
 
-    // Password persistence via NVS-backed config store on the board.
+    // TCP transport (ESP-IDF lwIP) wired to SolarmanV5Link via IByteStream.
     deye_hal::NvsConfigStore config_store;
     if (!config_store.init()) {
         ESP_LOGE(kTag, "failed to init NVS config store");
+    }
+
+    auto socket = std::make_unique<deye_hal::TcpSocket>();
+    deye::TransportConfig transport_cfg{};
+    // owner: укажите IP логгера LSW5 (конфигурируется через веб-UI / NVS).
+    transport_cfg.host = "";  // пусто = скан отключён
+    transport_cfg.port = 8899;
+    transport_cfg.timeout_ms = 5000;
+
+    deye::TCPTransport transport(std::move(socket));
+    if (transport.connect(transport_cfg)) {
+        link.set_stream(&transport);
+        ESP_LOGI(kTag, "tcp transport connected");
+    } else {
+        ESP_LOGW(kTag, "tcp transport connect failed: %s", transport.last_error().c_str());
     }
 
     deye::WebServer web_server;
@@ -45,7 +63,6 @@ extern "C" void app_main(void) {
     }
 
     (void)store;
-    (void)link;
     (void)retry_policy;
     (void)budget;
     (void)scheduler;
@@ -58,8 +75,9 @@ extern "C" void app_main(void) {
         ++ticks;
         if ((ticks % 30U) == 0U) {
             web_server.broadcast_registers();
-            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu",
-                     ticks, scheduler.get_pending_requests_count(), store.size());
+            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu link_state=%d",
+                     ticks, scheduler.get_pending_requests_count(), store.size(),
+                     static_cast<int>(link.get_state()));
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
