@@ -21,8 +21,8 @@ TcpSocket::~TcpSocket() {
 }
 
 bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
-    if (!host) {
-        ESP_LOGE(kTag, "connect: null host");
+    if (!host || host[0] == '\0') {
+        ESP_LOGE(kTag, "connect: empty host");
         return false;
     }
     disconnect();

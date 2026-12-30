@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `64f3501`, PR #26 merged); `v3.0.0-dev.4` released
-**Version:** `v3.0.0-dev.4` (tag `v3.0.0-dev.4` → `64f3501`, pre-release published
-by `release.yml`, 11 assets)
+**Branch:** `fix/lwip-netif-init` (от `main` `bc938cb`); подготовка `v3.0.0-dev.5`
+**Version:** `v3.0.0-dev.5` (`version.txt` bumped in fix branch; последний опубликованный
+выпуск — `v3.0.0-dev.4`, tag `v3.0.0-dev.4` → `64f3501`, пре-релиз, 11 ассетов)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
 этап 1 (NVS config/auth, PR #23), этап 3 (TCP IStream, PR #24) merged
 
@@ -167,6 +167,11 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 - TCP transport is wired but has no live inverter endpoint configured by default
   (`transport_cfg.host = ""`); real TCP connect to LSW5 and Solarman V5 exchange
   on physical hardware have not been validated.
+- Wi-Fi is not initialized in `main/main.cpp`; the HTTP server on port 8765 cannot be
+  reached over Wi-Fi until Wi-Fi bring-up is implemented (не проверено на железе).
+- Hardware test of `v3.0.0-dev.4` showed a boot loop caused by uninitialized lwIP
+  (`assert failed: tcpip_send_msg_wait_sem ... (Invalid mbox)`); fixed on `fix/lwip-netif-init`
+  via `esp_netif_init()` + empty-host guard in `TcpSocket::connect()`. Fix не проверен на плате.
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
   secret-like literals; CI checks accept an optional root path argument for self-testing.
 
@@ -224,6 +229,18 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — Hardware boot log of `v3.0.0-dev.4` (provided by owner, ESP32-S3,
+  `DIO`/40 MHz/4 MB, `factory` at `0x20000`) showed repeatable crash right after
+  `web: HTTP server + WebSocket on port 8765`:
+  `assert failed: tcpip_send_msg_wait_sem /IDF/components/lwip/lwip/src/api/tcpip.c:449 (Invalid mbox)`,
+  followed by `Rebooting...`. Cause: lwIP TCP/IP stack was never initialized
+  (`esp_netif_init()` absent), while `TcpSocket::connect("")` called `lwip_getaddrinfo()`.
+  Fix in `fix/lwip-netif-init`: `esp_netif_init()` + `esp_event_loop_create_default()`
+  in `main/main.cpp` before transport/web startup, explicit `esp_netif`/`esp_event` in
+  `main/CMakeLists.txt`, empty-host guard in `TcpSocket::connect()`. Version bumped to
+  `v3.0.0-dev.5` in `version.txt`, `README.md`, `RELEASE_NOTES.md`, handoff updated.
+  Fix verified by CI build/host tests; **на плате не проверено** (требуется новая прошивка).
 
 - **2026-12-30** — Published pre-release `v3.0.0-dev.4` via `release.yml`
   (`workflow_dispatch`, run https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>:

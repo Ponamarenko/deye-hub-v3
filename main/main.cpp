@@ -5,7 +5,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
+#include "esp_event.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_system.h"
 
 #include "scheduler/scheduler.hpp"
@@ -29,6 +31,14 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "version=%s", app_desc ? app_desc->version : "unknown");
     ESP_LOGI(kTag, "core: scheduler/store/link (Solarman V5 codec, read-only)");
     ESP_LOGI(kTag, "web: HTTP server + WebSocket on port 8765");
+
+    // Инициализация TCP/IP-стека (lwIP) обязательна до любых вызовов сокетов/DNS.
+    if (esp_netif_init() != ESP_OK) {
+        ESP_LOGE(kTag, "failed to init esp_netif (TCP/IP stack)");
+    }
+    if (esp_event_loop_create_default() != ESP_OK) {
+        ESP_LOGE(kTag, "failed to create default event loop");
+    }
 
     deye::Store store;
     deye::RetryPolicy retry_policy;
