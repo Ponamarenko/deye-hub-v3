@@ -2,8 +2,8 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `2c82ffe`, PR #20 merged); `fix/release-v3.0.0-dev.3` prepared, PR pending
-**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.2` published; tag `v3.0.0-dev.3` pending)
+**Branch:** `main` (commit `50cfb2f`, PR #21 merged); `v3.0.0-dev.3` released
+**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.3` pushed, release published)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation
 
 ## Test Results
@@ -43,26 +43,26 @@ CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 ra
 `python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
 
 ESP32-S3 firmware build verified locally on a clean directory with Docker
-`espressif/idf:v5.3.2` (ESP-IDF 5.3.2) after build fixes on `fix/esp-idf-build-and-release`:
-`idf.py set-target esp32s3`, `idf.py build`, `idf.py size` → `EXIT=0`;
-`deye_hub_v3.bin` = `0x94340` bytes (606 928), factory slot `0x3f0000`, `0x35bcc0` bytes (85%) free;
-`esptool image_info` — `Checksum: valid`, `Validation Hash: valid` for bootloader, app and
-merged `deye-hub-v3-v3.0.0-dev.2-full.bin` (672 576 bytes, `0xa4340`, offset `0x0`).
+`espressif/idf:v5.3.2` (ESP-IDF 5.3.2): `idf.py set-target esp32s3`, `idf.py build`,
+`idf.py size` → `EXIT=0`; `deye_hub_v3.bin` = `0x94340` bytes (606 928), factory slot `0x1e0000`
+(адрес `0x20000` по `partitions.csv`), `0x35bcc0` bytes (85%) free; `ota_data_initial.bin`
+сгенерирован ESP-IDF (8192 байт) по `partitions.csv` (`factory`, `ota_1`, `data, ota`);
+`esptool image_info` — `Checksum: valid`, `Validation Hash: valid` для bootloader, app и
+merged `deye-hub-v3-v3.0.0-dev.3-full.bin` (738 112 байт, `0xb4340`, offset `0x0`).
 `ci.yml` now includes a `firmware-build` job; `release.yml` performs the same build,
-`idf.py size`, `esptool merge_bin`, `image_info` on bootable images, app size vs slot check
-(0x3f0000), checksums (`SHA256SUMS.txt`) and asset publishing from tag `v3.*`.
+`idf.py size`, `esptool merge_bin`, `image_info` on bootable images (partition-table.bin и
+ota_data_initial.bin — таблицы данных, не ESP-образы), app size vs factory slot check
+(0x1e0000), checksums (`SHA256SUMS.txt`) and asset publishing from tag `v3.*`.
 
-Release workflow run: https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>
+Release workflow run: https://github.com/Ponamarenko/deye-hub-v3/actions/runs/52666968482
 (`validate-tag`, `build-release`, `create-release` — success).
-Release: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.2 (pre-release, 10 assets).
-Published `deye-hub-v3-v3.0.0-dev.2-full.bin`: 672 576 bytes, SHA-256
-`a058e8acde0edf8b7be5b3edf9946ef1ef0d4c6370ebec8c8d5bb3d023018a93`;
-`sha256sum -c SHA256SUMS.txt` — 9/9 files OK; `esptool image_info` valid on `full.bin`,
-`app.bin`, `bootloader.bin`. `IDF_SIZE.txt` contains the full `idf.py size` output.
-Known defect of this release: `RELEASE_NOTES_RU.md` ends at `## idf.py size` without the
-appended size output, because literal backticks inside `bash -c '...'` were interpreted
-as command substitution. Fixed in `.github/workflows/release.yml` on
-`fix/release-notes-size-append` for subsequent releases; existing tag/release not rewritten.
+Release: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.3 (pre-release, 11 assets).
+Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
+`sha256sum -c SHA256SUMS.txt` — 10/10 files OK (`deye-hub-v3-v3.0.0-dev.3-full.bin`,
+`bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `app.bin`, `src.tar.gz`,
+`USB_RECOVERY.zip`, `IDF_SIZE.txt`, `FLASH_RU.md`, `RELEASE_NOTES_RU.md`).
+`esptool image_info` valid on `full.bin`, `app.bin`, `bootloader.bin`.
+`IDF_SIZE.txt` contains the full `idf.py size` output.
 
 ## Implemented Components
 
@@ -117,15 +117,11 @@ as command substitution. Fixed in `.github/workflows/release.yml` on
 
 ## Next Steps
 
-1. Review and merge PR from `fix/release-notes-size-append` (owner «принято» required);
-   next release will include `idf.py size` output inside `RELEASE_NOTES_RU.md`
-2. Resolve `ota_data_initial.bin` requirement conflict (AGENTS.md §6.3 vs unchanged `partitions.csv`
-   without OTA partition) with the owner
-3. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults)
+1. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults)
    and wire `deye_web` auth to it; remove stub password validation
-4. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
-5. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
-6. Perform physical hardware validation with the owner
+2. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
+3. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
+4. Perform physical hardware validation with the owner
 
 ## Known Issues / Limitations
 
@@ -204,6 +200,12 @@ as command substitution. Fixed in `.github/workflows/release.yml` on
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — PR #21 (`da58110`) accepted and merged into `main` as `50cfb2f`; CI green (6/6 jobs: `validate-tag`, `build-release`, `host-tests` ×2, `security-scan` ×2). Tag `v3.0.0-dev.3` pushed; `release.yml` run
+  https://github.com/Ponamarenko/deye-hub-v3/actions/runs/52666968482 completed (`validate-tag`, `build-release`, `create-release`).
+  Pre-release https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.3 published with 11 assets including `ota_data_initial.bin`. Verified:
+  `sha256sum -c SHA256SUMS.txt` — 10/10 files OK; `esptool image_info` valid on `full.bin` (738 112 B), `app.bin` (607 040 B), `bootloader.bin`; partition-table.bin и ota_data_initial.bin — таблицы данных, не ESP-образы.
+  Lokalny clean ESP-IDF 5.3.2 Docker build: `EXIT=0`, app 0x94340 in factory slot 0x1e0000 (address 0x20000), `ota_data_initial.bin` сгенерирован (8192 байт). Hardware/OTA still not validated.
 
 - **2026-12-29** — PR #18 (`4dcca14`) accepted and merged; tag `v3.0.0-dev.2` pushed;
   `release.yml` run `<redacted>` completed (`validate-tag`, `build-release`, `create-release`).
