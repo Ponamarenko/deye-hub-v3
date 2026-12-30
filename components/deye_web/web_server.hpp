@@ -6,6 +6,10 @@
 
 #include "config.hpp"
 
+namespace deye_hal {
+class WiFiManager;
+}
+
 namespace deye {
 
 class Store;
@@ -35,6 +39,9 @@ public:
 
     // Send a Store snapshot to all connected WebSocket clients.
     void broadcast_registers();
+
+    // Set the Wi-Fi manager (non-owning). Used by /api/wifi/* endpoints.
+    void set_wifi_manager(deye_hal::WiFiManager* wifi_manager);
 
 private:
     struct Impl;

@@ -1,7 +1,10 @@
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
+#include <string>
 
+#include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
@@ -9,6 +12,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 
 #include "scheduler/scheduler.hpp"
 #include "store/store.hpp"
@@ -19,10 +23,39 @@
 #include "transport/tcp_transport.hpp"
 #include "nvs_config_store.hpp"
 #include "network/tcp_socket.hpp"
+#include "network/wifi_manager.hpp"
 #include "web_server.hpp"
+#include "session.hpp"
 
 namespace {
+
 constexpr const char* kTag = "deye_hub_v3";
+
+// NVS keys for transport (logger) configuration.
+constexpr const char* kNsLoggerHost = "logger.host";
+constexpr const char* kNsLoggerPort = "logger.port";
+
+// BOOT button: hold for 5 seconds to reset Wi-Fi and web password settings.
+constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
+constexpr uint32_t kBootHoldMs = 5000;
+
+// Main loop tick interval (ms).
+constexpr uint32_t kTickMs = 1000;
+
+// Parse decimal string to uint16_t without exceptions (returns false on failure).
+bool parse_u16(const char* str, uint16_t& out) {
+    if (!str || str[0] == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    long val = std::strtol(str, &end, 10);
+    if (end == str || *end != '\0' || val < 0 || val > 65535) {
+        return false;
+    }
+    out = static_cast<uint16_t>(val);
+    return true;
+}
+
 } // namespace
 
 extern "C" void app_main(void) {
@@ -40,55 +73,153 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "failed to create default event loop");
     }
 
-    deye::Store store;
-    deye::RetryPolicy retry_policy;
-    deye::TransportBudget budget;
-    deye::Scheduler scheduler;
-    deye::SolarmanV5Link link(&retry_policy, &budget, "test-device");
-
-    // TCP transport (ESP-IDF lwIP) wired to SolarmanV5Link via IByteStream.
+    // NVS config store (holds passwords, Wi-Fi credentials, logger address).
     deye_hal::NvsConfigStore config_store;
     if (!config_store.init()) {
         ESP_LOGE(kTag, "failed to init NVS config store");
     }
 
-    auto socket = std::make_unique<deye_hal::TcpSocket>();
+    // Core objects.
+    deye::Store store;
+    deye::RetryPolicy retry_policy;
+    deye::TransportBudget budget;
+    deye::Scheduler scheduler;
+    deye::SolarmanV5Link link(&retry_policy, &budget, "deye-hub-v3");
+
+    // Read logger address from NVS (empty = transport disabled).
     deye::TransportConfig transport_cfg{};
-    // owner: укажите IP логгера LSW5 (конфигурируется через веб-UI / NVS).
-    transport_cfg.host = "";  // пусто = скан отключён
     transport_cfg.port = 8899;
     transport_cfg.timeout_ms = 5000;
+    transport_cfg.retry_interval_ms = 10000;
+    transport_cfg.max_retries = 3;
+    transport_cfg.device_id = "deye-hub-v3";
 
-    deye::TCPTransport transport(std::move(socket));
-    if (transport.connect(transport_cfg)) {
-        link.set_stream(&transport);
-        ESP_LOGI(kTag, "tcp transport connected");
-    } else {
-        ESP_LOGW(kTag, "tcp transport connect failed: %s", transport.last_error().c_str());
+    std::string logger_host;
+    if (config_store.get(kNsLoggerHost, logger_host)) {
+        transport_cfg.host = logger_host;
+    }
+    std::string logger_port_str;
+    if (config_store.get(kNsLoggerPort, logger_port_str)) {
+        uint16_t port = 0;
+        if (parse_u16(logger_port_str.c_str(), port)) {
+            transport_cfg.port = port;
+        }
     }
 
+    // TCP transport (ESP-IDF lwIP) wired to SolarmanV5Link via IByteStream.
+    auto socket = std::make_unique<deye_hal::TcpSocket>();
+    deye::TCPTransport transport(std::move(socket));
+
+    // Attempt initial transport connect only if host is configured.
+    // Wi-Fi may not be up yet; connect will fail gracefully and can be
+    // retried from the main loop when STA is connected.
+    if (!transport_cfg.host.empty()) {
+        if (transport.connect(transport_cfg)) {
+            link.set_stream(&transport);
+            ESP_LOGI(kTag, "tcp transport connected to %s:%u",
+                     transport_cfg.host.c_str(), transport_cfg.port);
+        } else {
+            ESP_LOGW(kTag, "tcp transport connect failed: %s",
+                     transport.last_error().c_str());
+        }
+    } else {
+        ESP_LOGI(kTag, "logger host not configured; TCP transport disabled");
+    }
+
+    // Wi-Fi manager: AP by default, STA after owner configures home network.
+    deye_hal::WiFiManager wifi_manager;
+    if (!wifi_manager.init()) {
+        ESP_LOGE(kTag, "failed to init Wi-Fi manager");
+    }
+
+    // Web server (started before Wi-Fi so it can serve the AP page).
     deye::WebServer web_server;
+    web_server.set_wifi_manager(&wifi_manager);
     if (web_server.start(&store, &config_store, 8765) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
-    (void)store;
-    (void)retry_policy;
-    (void)budget;
-    (void)scheduler;
+    // Decide Wi-Fi mode: if home network credentials are stored, try STA;
+    // otherwise start AP (DeyeHub-XXXX) for initial setup.
+    std::string sta_ssid, sta_password;
+    if (wifi_manager.load_sta_credentials(sta_ssid, sta_password) && !sta_ssid.empty()) {
+        ESP_LOGI(kTag, "stored home network credentials found; trying STA");
+        if (wifi_manager.connect_sta(sta_ssid.c_str(),
+                                     sta_password.empty() ? nullptr
+                                                          : sta_password.c_str())) {
+            ESP_LOGI(kTag, "STA connection started to SSID=%s", sta_ssid.c_str());
+        } else {
+            ESP_LOGE(kTag, "failed to start STA connection; falling back to AP");
+            if (!wifi_manager.start_ap()) {
+                ESP_LOGE(kTag, "failed to start AP");
+            }
+        }
+    } else {
+        ESP_LOGI(kTag, "no home network credentials; starting AP");
+        if (!wifi_manager.start_ap()) {
+            ESP_LOGE(kTag, "failed to start AP");
+        }
+    }
+
+    // BOOT button setup (active low on ESP32-S3 SuperMini).
+    gpio_reset_pin(kBootGpio);
+    gpio_set_direction(kBootGpio, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(kBootGpio, GPIO_PULLUP_ONLY);
 
     uint64_t now_ms = 0;
     uint32_t ticks = 0;
+    uint32_t boot_press_start_ms = 0;
+    bool boot_pressed = false;
+    bool transport_connected = false;
+
     for (;;) {
         scheduler.tick(now_ms);
-        now_ms += 1000;
+        now_ms += kTickMs;
         ++ticks;
+
+        // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
+        int boot_level = gpio_get_level(kBootGpio);
+        if (boot_level == 0) {  // button pressed (active low)
+            if (!boot_pressed) {
+                boot_pressed = true;
+                boot_press_start_ms = now_ms;
+            } else if (!transport_connected &&
+                       now_ms - boot_press_start_ms >= kBootHoldMs) {
+                ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
+                         kBootHoldMs);
+                wifi_manager.reset_settings();
+                // After reset, restart AP for re-setup.
+                if (!wifi_manager.start_ap()) {
+                    ESP_LOGE(kTag, "failed to restart AP after reset");
+                }
+                transport_connected = false;
+                boot_pressed = false;
+            }
+        } else {
+            boot_pressed = false;
+        }
+
+        // When STA is connected and transport has a host but is not connected,
+        // try to connect the transport.
+        if (!transport_connected && !transport_cfg.host.empty() &&
+            wifi_manager.state() == deye_hal::WiFiManager::State::STA_CONNECTED) {
+            if (transport.connect(transport_cfg)) {
+                link.set_stream(&transport);
+                transport_connected = true;
+                ESP_LOGI(kTag, "tcp transport connected to %s:%u",
+                         transport_cfg.host.c_str(), transport_cfg.port);
+            } else {
+                ESP_LOGW(kTag, "tcp transport connect failed: %s",
+                         transport.last_error().c_str());
+            }
+        }
+
         if ((ticks % 30U) == 0U) {
             web_server.broadcast_registers();
-            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu link_state=%d",
+            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu wifi=%d",
                      ticks, scheduler.get_pending_requests_count(), store.size(),
-                     static_cast<int>(link.get_state()));
+                     static_cast<int>(wifi_manager.state()));
         }
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        vTaskDelay(pdMS_TO_TICKS(kTickMs));
     }
 }
