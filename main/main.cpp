@@ -12,6 +12,8 @@
 #include "link/solarman_v5_link.hpp"
 #include "link/retry_policy.hpp"
 #include "link/transport_budget.hpp"
+#include "config.hpp"
+#include "nvs_config_store.hpp"
 #include "web_server.hpp"
 
 namespace {
@@ -31,13 +33,22 @@ extern "C" void app_main(void) {
     deye::SolarmanV5Link link(&retry_policy, &budget, "test-device");
     deye::Scheduler scheduler;
 
+    // Password persistence via NVS-backed config store on the board.
+    deye_hal::NvsConfigStore config_store;
+    if (!config_store.init()) {
+        ESP_LOGE(kTag, "failed to init NVS config store");
+    }
+
     deye::WebServer web_server;
-    if (web_server.start(&store, 8765) != 0) {
+    if (web_server.start(&store, &config_store, 8765) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
     (void)store;
     (void)link;
+    (void)retry_policy;
+    (void)budget;
+    (void)scheduler;
 
     uint64_t now_ms = 0;
     uint32_t ticks = 0;
