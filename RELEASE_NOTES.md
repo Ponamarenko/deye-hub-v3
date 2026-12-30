@@ -44,12 +44,16 @@
 | CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — 4/4 passed |
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
 | Сборка ESP-IDF 5.3.2 (ci.yml) | проверено | `firmware-build` — success на коммите `717cfa3` |
-| `esptool image_info` (bootloader, app, full.bin) | в workflow `release.yml` | выполняется при сборке релиза |
-| `ota_data_initial.bin` | в workflow `release.yml` | генерируется ESP-IDF из `partitions.csv` |
-| Публикация релиза `v3.0.0-dev.4` | в workflow `release.yml` | запускается из тега / `workflow_dispatch` |
+| `esptool image_info` (bootloader, app, full.bin) | проверено | `Checksum: valid`, `Validation Hash: valid` для всех трёх образов в workflow `release.yml` |
+| `ota_data_initial.bin` | проверено | сгенерирован ESP-IDF из `partitions.csv`, 8192 байт |
+| Публикация релиза `v3.0.0-dev.4` | проверено | https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.4 (pre-release, 11 ассетов); `sha256sum -c SHA256SUMS.txt` — 10/10 files OK |
 | Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3) | **не проверено** | владелец прошивает через Flash Download Tool |
 | Реальное TCP-соединение с LSW5 и обмен Solarman V5 | **не проверено** | адрес логгера не задан, нет доступа к плате |
 | OTA на устройстве | **не проверено** | нет доступа к плате |
+
+## Контрольная сумма основного образа
+`deye-hub-v3-v3.0.0-dev.4-full.bin` (775 600 байт):
+SHA-256 `16ac1a41bd4c21efa2356c4631cb5592f588c06de3b93ea2763d32abafcc5c48`.
 
 ## Что должен проверить владелец
 1. Скачать `deye-hub-v3-v3.0.0-dev.4-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.

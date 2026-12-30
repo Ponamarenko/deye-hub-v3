@@ -2,10 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `717cfa3`, PR #25 merged); `v3.0.0-dev.4` prepared for release
-**Version:** `v3.0.0-dev.4` (`version.txt` bumped on branch `release/v3.0.0-dev.4`;
-published release `v3.0.0-dev.3` remains the latest published pre-release until
-`release.yml` completes for `v3.0.0-dev.4`)
+**Branch:** `main` (commit `64f3501`, PR #26 merged); `v3.0.0-dev.4` released
+**Version:** `v3.0.0-dev.4` (tag `v3.0.0-dev.4` → `64f3501`, pre-release published
+by `release.yml`, 11 assets)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
 этап 1 (NVS config/auth, PR #23), этап 3 (TCP IStream, PR #24) merged
 
@@ -225,6 +224,25 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — Published pre-release `v3.0.0-dev.4` via `release.yml`
+  (`workflow_dispatch`, run https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>:
+  `validate-tag`, `build-release`, `create-release` — success). Owner approved running
+  the workflow via CLI on their behalf (AGENTS.md §2.3: no `gh release create`;
+  release created by the workflow `softprops/action-gh-release@v2`).
+  Release: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.4
+  (tag `v3.0.0-dev.4` = `64f35010c69576bbe59e350081f159a0d44f43d7`, `isPrerelease: true`,
+  11 assets, including `ota_data_initial.bin` 8192 B).
+  Verified: `sha256sum -c SHA256SUMS.txt` — 10/10 files OK;
+  `deye-hub-v3-v3.0.0-dev.4-full.bin` = 775 600 B, SHA-256
+  `16ac1a41bd4c21efa2356c4631cb5592f588c06de3b93ea2763d32abafcc5c48`;
+  `app.bin` = 644 528 B (`0x9d5b0`), factory slot `0x1e0000` (1 321 552 B free);
+  `esptool image_info` — `Checksum: valid`, `Validation Hash: valid` for full.bin,
+  app.bin, bootloader.bin; `partition-table.bin` и `ota_data_initial.bin` — таблицы данных.
+  PR #26 (`64f3501`): `version.txt` → `v3.0.0-dev.4`, `README.md`, `RELEASE_NOTES.md`,
+  `docs/PROJECT_HANDOFF.md`, сгенерируемые `FLASH_RU.md` / `RELEASE_NOTES_RU.md`
+  в `.github/workflows/release.yml`; CI PR #26 — 4/4 jobs pass.
+  Hardware, live LSW5 TCP link and OTA on device: **не проверено**.
 
 - **2026-12-30** — PR #23 (merge `d0a5a7e`: NVS config store + web auth persistence) and
   PR #24 (merge `491f4f9`, head `3623388`: TCP `IByteStream` transport) merged into `main`.
