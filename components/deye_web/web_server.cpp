@@ -13,6 +13,7 @@
 #include "freertos/semphr.h"
 
 #include "store/store.hpp"
+#include "config.hpp"
 
 namespace {
 
@@ -21,7 +22,12 @@ constexpr const char* kTag = "deye_web";
 // Store pointer (non-owning)
 deye::Store* g_store = nullptr;
 
-// Password setup state (persistence in config layer is not yet implemented)
+// Config store for auth (password persistence) (non-owning)
+deye_config::IConfigStore* g_config_store = nullptr;
+
+constexpr const char* kPasswordKey = "web.password";
+
+// Password setup state (backed by config store / NVS)
 bool g_password_set = false;
 
 // WebSocket clients
@@ -141,8 +147,15 @@ esp_err_t on_api_auth_status(httpd_req_t* req) {
     if (!g_store) {
         return send_error(req, 503, "store unavailable");
     }
+    bool password_set = false;
+    if (g_config_store) {
+        std::string value;
+        password_set = g_config_store->get(kPasswordKey, value);
+    } else {
+        password_set = g_password_set;
+    }
     std::string json = "{\"password_set\":";
-    json += g_password_set ? "true" : "false";
+    json += password_set ? "true" : "false";
     json += "}";
     return send_json(req, json.c_str());
 }
@@ -204,10 +217,44 @@ esp_err_t on_api_login(httpd_req_t* req) {
     }
     buf[received] = '\0';
 
-    // Simple: accept any non-empty body as login attempt.
-    // Real password validation happens in config layer (not yet implemented in store).
-    set_session_cookie(req);
+    std::string body(buf);
 
+    // Determine whether a password is configured.
+    bool password_configured = false;
+    if (g_config_store) {
+        std::string value;
+        password_configured = g_config_store->get(kPasswordKey, value);
+    } else {
+        password_configured = g_password_set;
+    }
+
+    if (password_configured) {
+        // Password required: parse {"password":"..."} and compare with stored.
+        size_t pw_pos = body.find("\"password\"");
+        if (pw_pos == std::string::npos) {
+            return send_error(req, 400, "missing password");
+        }
+        size_t colon = body.find(':', pw_pos);
+        size_t quote = body.find('"', colon + 1);
+        size_t end_quote = body.find('"', quote + 1);
+        if (quote == std::string::npos || end_quote == std::string::npos) {
+            return send_error(req, 400, "invalid password field");
+        }
+        std::string password = body.substr(quote + 1, end_quote - quote - 1);
+        std::string stored;
+        bool match = g_config_store && g_config_store->get(kPasswordKey, stored) &&
+                     stored == password;
+        if (!match) {
+            return send_error(req, 401, "invalid password");
+        }
+    } else {
+        // First use: accept any non-empty body as login attempt.
+        if (body.empty()) {
+            return send_error(req, 400, "missing password");
+        }
+    }
+
+    set_session_cookie(req);
     return send_json(req, "{\"ok\":true}");
 }
 
@@ -252,7 +299,12 @@ esp_err_t on_api_password_set(httpd_req_t* req) {
         return send_error(req, 400, "password too short");
     }
 
-    // Store password flag (real persistence in config layer not yet implemented)
+    // Persist password in config store (NVS on board, in-memory in tests).
+    if (g_config_store) {
+        if (!g_config_store->set(kPasswordKey, password)) {
+            return send_error(req, 500, "failed to store password");
+        }
+    }
     g_password_set = true;
     set_session_cookie(req);
 
@@ -286,7 +338,45 @@ esp_err_t on_api_password_change(httpd_req_t* req) {
         return send_error(req, 400, "missing fields");
     }
 
-    // For now accept any valid request (real validation in config layer)
+    // Parse current password
+    size_t ccolon = body.find(':', cur_pos);
+    size_t cquote = body.find('"', ccolon + 1);
+    size_t cend_quote = body.find('"', cquote + 1);
+    if (cquote == std::string::npos || cend_quote == std::string::npos) {
+        return send_error(req, 400, "invalid current field");
+    }
+    std::string current = body.substr(cquote + 1, cend_quote - cquote - 1);
+
+    // Parse new password
+    size_t ncolon = body.find(':', new_pos);
+    size_t nquote = body.find('"', ncolon + 1);
+    size_t nend_quote = body.find('"', nquote + 1);
+    if (nquote == std::string::npos || nend_quote == std::string::npos) {
+        return send_error(req, 400, "invalid password field");
+    }
+    std::string new_password = body.substr(nquote + 1, nend_quote - nquote - 1);
+
+    // Validate current against stored (config store / in-memory fallback)
+    std::string stored;
+    bool current_ok = false;
+    if (g_config_store) {
+        current_ok = g_config_store->get(kPasswordKey, stored) && stored == current;
+    } else {
+        current_ok = true; // in-memory fallback accepts current
+    }
+    if (!current_ok) {
+        return send_error(req, 401, "invalid current password");
+    }
+    if (new_password.size() < 4) {
+        return send_error(req, 400, "password too short");
+    }
+
+    // Persist new password
+    if (g_config_store) {
+        if (!g_config_store->set(kPasswordKey, new_password)) {
+            return send_error(req, 500, "failed to store password");
+        }
+    }
     g_password_set = true;
     return send_json(req, "{\"ok\":true}");
 }
@@ -403,6 +493,7 @@ void ws_broadcast_registers() {
 struct deye::WebServer::Impl {
     httpd_handle_t server = nullptr;
     bool running = false;
+    deye_config::IConfigStore* config_store = nullptr;
 };
 
 deye::WebServer::WebServer() : impl_(std::make_unique<Impl>()) {
@@ -417,8 +508,18 @@ deye::WebServer::~WebServer() {
     }
 }
 
-int deye::WebServer::start(deye::Store* store, uint16_t port) {
+int deye::WebServer::start(deye::Store* store, deye_config::IConfigStore* config_store,
+                           uint16_t port) {
     g_store = store;
+    impl_->config_store = config_store;
+    g_config_store = config_store;
+    if (!config_store) {
+        ESP_LOGE(kTag, "config_store must not be null");
+        return -1;
+    }
+    // Load password-set state from config store (NVS on board).
+    std::string unused;
+    g_password_set = g_config_store->get(kPasswordKey, unused);
     if (!g_ws_mutex) {
         g_ws_mutex = xSemaphoreCreateMutex();
     }

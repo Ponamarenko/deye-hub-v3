@@ -25,6 +25,10 @@ set(STORE_SOURCES
     ../../components/deye_core/store/store_snapshot.cpp
 )
 
+set(CONFIG_SOURCES
+    ../../components/deye_config/config.cpp
+)
+
 set(SCHEDULER_SOURCES
     ../../components/deye_core/scheduler/scheduler.cpp
     ../../components/deye_core/scheduler/request.cpp
@@ -40,6 +44,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/scheduler
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/transport
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/protocol
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_config
     ${CMAKE_CURRENT_SOURCE_DIR}/../../sim
 )
 
@@ -52,6 +57,9 @@ target_link_libraries(test_link_factory gtest gtest_main)
 
 add_executable(test_store test_store.cpp ${STORE_SOURCES})
 target_link_libraries(test_store gtest gtest_main)
+
+add_executable(test_config test_config.cpp ${CONFIG_SOURCES})
+target_link_libraries(test_config gtest gtest_main)
 
 add_executable(test_scheduler test_scheduler.cpp ${SCHEDULER_SOURCES})
 target_link_libraries(test_scheduler gtest gtest_main)
@@ -119,24 +127,25 @@ add_test(NAME Budget COMMAND test_budget)
 add_test(NAME RegisterMap COMMAND test_register_map)
 add_test(NAME V5Frames COMMAND test_v5_frames)
 add_test(NAME Survey COMMAND test_survey)
+add_test(NAME Config COMMAND test_config)
 
 # Test runner script
 add_custom_command(
     OUTPUT test_results.txt
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure > test_results.txt
-    DEPENDS test_link_fsm test_link_factory test_store test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 add_custom_target(run_tests ALL
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-    DEPENDS test_link_fsm test_link_factory test_store test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 # Ensure test executables are built
 add_custom_target(build_tests ALL
-    DEPENDS test_link_fsm test_link_factory test_store test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
 )
 # Hardened flags for core and simulator translation units.
 # GTest itself requires exceptions/RTTI, so flags are applied per source file.
