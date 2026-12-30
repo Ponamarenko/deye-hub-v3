@@ -2,9 +2,11 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `50cfb2f`, PR #21 merged); `v3.0.0-dev.3` released
-**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.3` pushed, release published)
-**Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation
+**Branch:** `main` (commit `491f4f9`, PR #24 merged); `v3.0.0-dev.3` released
+**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.3` pushed, release published; after this release
+only source commits on `main`, no new tag/release yet)
+**Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
+этап 1 (NVS config/auth, PR #23) и этап 3 (TCP IStream, PR #24) merged
 
 ## Test Results
 
@@ -106,8 +108,26 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 - GET requests are side-effect free; register scan only via explicit command (AGENTS.md §4.7)
 - OTA via web UI: owner uploads `.bin` from GitHub Releases; binaries are not stored in the repo
 
-### Transport (`deye_core/transport/`)
-- `TransportFactory` placeholder (returns `nullptr` for SolarmanV5 and ModbusRTU)
+### Transport (`deye_core/transport/`, PR #24)
+- `ISocket` (`isocket.hpp`) and `IByteStream` (`ibyte_stream.hpp`) — узкие интерфейсы,
+  разрывающие циклическую зависимость между `deye_core` и `deye_hal`
+- `TCPTransport` (`tcp_transport.{hpp,cpp}`) — реализация `Transport` и `IByteStream`
+  в чистом C++17; подключается к `SolarmanV5Link::set_stream()` для записи кадров
+- `deye_hal::TcpSocket` (`network/tcp_socket.{hpp,cpp}`) — реализация `ISocket` поверх
+  lwIP (`lwip/sockets.h`, `lwip/netdb.h`, `lwip/inet.h`): разрешение IPv4
+  (`ip4addr_aton` / `lwip_getaddrinfo`), non-blocking connect с таймаутом через
+  `select`, `SO_RCVTIMEO`, `lwip_send` / `lwip_recv`
+- `main/main.cpp` создаёт `NvsConfigStore`, `TcpSocket`, `TCPTransport` и при
+  успешном `connect()` передаёт transport в `link.set_stream()`. Хост логгера
+  по умолчанию пустой (`transport_cfg.host = ""`), порт 8899, таймаут 5000 мс —
+  реальная линия не инициируется без настроенного адреса
+- `TransportFactory` остаётся заглушкой (returns `nullptr` для SolarmanV5 и ModbusRTU)
+
+### Config store (`deye_hal/nvs_config_store.{hpp,cpp}`, PR #23)
+- `NvsConfigStore` — реализация `deye_config::IConfigStore` поверх ESP-IDF NVS
+  (пространство `deye_config`), без дефолтных паролей и без данных владельца в коде
+- `deye_web/web_server.cpp` авторизует запросы через NVS; смена пароля и
+  сохранение настроек выполняются через веб-интерфейс, без захардкоженных учётных данных
 
 ### LSWS Simulator (`sim/lsw5_simulator.*`)
 - `start()` / `stop()` / `is_running()` state, scenario replay, frame counters
@@ -117,11 +137,15 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Next Steps
 
-1. Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults)
-   and wire `deye_web` auth to it; remove stub password validation
+1. ~~Connect `deye_config` to platform NVS in `deye_hal` (password storage without defaults)
+   and wire `deye_web` auth to it; remove stub password validation~~ — выполнено в PR #23
 2. Wire `deye_services/survey/RegisterScanner` to `deye_web` manual register-scan endpoint
-3. Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`
+3. ~~Implement `IStream` / `deye_hal` TCP transport and connect `SolarmanV5Link::send_frame()`~~ —
+   выполнено в PR #24 (через `IByteStream` / `TCPTransport`)
 4. Perform physical hardware validation with the owner
+
+Следующий этап по плану — подключение `RegisterScanner` к явной команде сканирования
+в `deye_web`; не начинать до приёмки предыдущего этапа владельцем (AGENTS.md §7).
 
 ## Known Issues / Limitations
 
@@ -132,17 +156,12 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
   HAL should supply a timestamp if cancellation latency is needed.
 - No hardware validation has been performed; no flash, no Modbus writes, no MQTT/BLE/RS485 code
   on the current board.
-- ESP-IDF build failed on `65bf23d` (wrong include path, missing WebSocket Kconfig/`esp_timer`,
-  wrong `EMBED_FILES` symbol names, non-existent WebSocket API calls, single-app partition table
-  ignored). Fixes are prepared on `fix/esp-idf-build-and-release`; locally verified with
-  ESP-IDF 5.3.2 in Docker, GitHub Actions `firmware-build` not yet run.
-- `ota_data_initial.bin` is not generated: current `partitions.csv` has no OTA data partition
-  and must not be changed without explicit owner approval (AGENTS.md §6.3 contradicts this).
+- Historical: ESP-IDF build failed on `65bf23d`; fixed in PR #18/#21, and `firmware-build`
+  in GitHub Actions now passes on `main` (see PR #24 checks).
 - OTA on device and physical hardware have not been validated.
-- Authentication in `components/deye_web/web_server.cpp` is a stub: any non-empty login is
-  accepted, password is not verified and kept only in RAM; NVS persistence is not implemented.
-- `deye_config` currently provides only `InMemoryConfigStore`; platform NVS persistence
-  (including password storage without hardcoded defaults) is not yet implemented.
+- TCP transport is wired but has no live inverter endpoint configured by default
+  (`transport_cfg.host = ""`); real TCP connect to LSW5 and Solarman V5 exchange
+  on physical hardware have not been validated.
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
   secret-like literals; CI checks accept an optional root path argument for self-testing.
 
@@ -200,6 +219,22 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — PR #23 (merge `d0a5a7e`: NVS config store + web auth persistence) and
+  PR #24 (merge `491f4f9`, head `3623388`: TCP `IByteStream` transport) merged into `main`.
+  PR #24 CI: 8/8 check runs `success` (`validate`, `host-tests`, `firmware-build`,
+  `security-scan` in each of the two workflows; workflow run URLs
+  https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>).
+  Build fixes on PR #24: removed unavailable `lwip/fcntl.h`, removed `esp_log` from
+  `deye_hal` REQUIRES (implicit dependency), excluded owner-namespace shadowing of
+  `struct sockaddr_in` by passing IPv4 in network byte order (`uint32_t`) across
+  `TcpSocket::resolve_host` and qualifying lwIP types as `::sockaddr_in`.
+  New files: `components/deye_core/transport/{isocket,ibyte_stream,tcp_transport}.{hpp,cpp}`,
+  `components/deye_hal/network/tcp_socket.{hpp,cpp}`, `tests/host/test_tcp_transport.cpp`;
+  `main/main.cpp` wires `NvsConfigStore` + `TcpSocket` + `TCPTransport` to `SolarmanV5Link`.
+  Host tests, ESP-IDF 5.3.2 firmware build, security scan and rake checks pass in CI.
+  Hardware validation, live TCP connect to LSW5 and OTA on device: **не проверено**;
+  no new tag/release published after `v3.0.0-dev.3`.
 
 - **2026-12-30** — PR #21 (`da58110`) accepted and merged into `main` as `50cfb2f`; CI green (6/6 jobs: `validate-tag`, `build-release`, `host-tests` ×2, `security-scan` ×2). Tag `v3.0.0-dev.3` pushed; `release.yml` run
   https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted> completed (`validate-tag`, `build-release`, `create-release`).
