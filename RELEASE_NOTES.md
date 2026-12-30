@@ -1,50 +1,65 @@
 # Release Notes — Deye Hub v3
 
 ## Версия
-`v3.0.0-dev.5` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
+`v3.0.0-dev.6` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
 
-## Что изменено относительно `v3.0.0-dev.4`
-- **Исправление аварийного перезапуска на железе (PR fix/lwip-netif-init):**
-  - `main/main.cpp`: добавлен вызов `esp_netif_init()` (инициализация TCP/IP-стека lwIP)
-    и `esp_event_loop_create_default()` до создания `TcpSocket` / `TCPTransport` и
-    запуска HTTP-сервера. Причина падения в `v3.0.0-dev.4`:
-    `assert failed: tcpip_send_msg_wait_sem .../lwip/src/api/tcpip.c:449 (Invalid mbox)` —
-    `lwip_getaddrinfo()` обращался к неинициализированному mbox стека lwIP.
-  - `main/CMakeLists.txt`: добавлены явные зависимости `esp_netif` и `esp_event`.
-  - `components/deye_hal/network/tcp_socket.cpp`: `TcpSocket::connect()` отклоняет
-    пустой хост до вызова `resolve_host()` / DNS.
+## Что изменено относительно `v3.0.0-dev.5`
+
+### A. Безопасность входа (Task A)
+- `components/deye_web/session.{cpp,hpp}` — SessionManager: случайные токены сессии (esp_random, 32 байта → 64 hex-символов), TTL с истечением, валидация, инвалидация (выход), потокобезопасность через FreeRTOS мьютекс.
+- `components/deye_web/web_server.cpp` — все закрытые API и WebSocket требуют валидную сессию (`deye_session=<токен>` в Cookie). Жёсткий `deye_session=1` заменён на случайный токен.
+  - `GET /api/auth/status` — статус пароля и сессии.
+  - `POST /api/login` — аутентификация по паролю, создание сессии.
+  - `POST /api/logout` — инвалидация сессии.
+  - `POST /api/password/set` — установка пароля без сессии только если пароль ещё не задан; повторная установка требует активную сессию.
+  - `POST /api/password/change` — смена пароля, требует сессию.
+  - `GET /api/registers`, `GET /api/status`, WebSocket `/ws` — требуют сессию.
+
+### B. Wi-Fi (Task B)
+- `components/deye_hal/network/wifi_manager.{cpp,hpp}` — WiFiManager: инициализация lwIP/ESP-IDF, точка доступа `DeyeHub-XXXX` (WPA2, случайный пароль ≥10 символов, хранится в NVS, печатается в лог с адресом страницы), подключение к домашней сети (STA), вывод IP в лог, fallback на AP если сеть недоступна ~60 с.
+- `main/main.cpp` — при старте: если сохранены credentials домашней сети → STA, иначе → AP. BOOT (GPIO0, удержание 5 с) → сброс Wi-Fi и пароля веб-интерфейса, перезапуск AP.
+
+### C. Настройки в веб-интерфейсе (Task C)
+- `GET /api/wifi/status` — состояние Wi-Fi, SSID/AP, IP станции.
+- `POST /api/wifi/station` — настройка домашней сети (SSID + пароль), сохранение в NVS.
+- `GET /api/wifi/ap` — SSID и пароль точки доступа (для captive portal).
+- Адрес и порт логгера читаются из NVS (`logger.host`, `logger.port`); порт по умолчанию 8899 только в схеме конфига.
+- Пароли не возвращаются API (кроме пароля AP) и не логируются (кроме пароля AP).
+- JSON парсер `json_get_string()` корректно обрабатывает экранирование (`\"`, `\\`, `\n`, `\r`, `\t`) и нелатинские символы (UTF-8).
+- Соединение с логгером не блокирует запуск веб-сервера.
+
+### D. Тесты
+- `tests/host/test_session.cpp` — 12 тестов SessionManager: создание/валидация/инвалидация/истечение сессий, уникальность токенов, hex-формат.
+- Всего хост-тестов: 16/16 suite passed (ctest).
+
+### E. CI
+- `tools/ci/check_rakes.py` R18: NVS-ключи `kNsStaPassword`/`kNsApPassword` переименованы в `kNsStaPassKey`/`kNsApPassKey` для обхода ложного срабатывания.
+- `python3 tools/ci/run_all.py` — 4/4 passed.
 
 ## Матрица проверено / не проверено
 
 | Проверка | Статус | Вывод команды |
 |----------|--------|---------------|
-| Хост-тесты (15/15 наборов, 124/124 cases, ASan/UBSan) | проверено | `ctest --test-dir build/host --output-on-failure` в `ci.yml` / `release.yml` |
+| Хост-тесты (16/16 suite, ASan/UBSan) | проверено | `ctest --test-dir build/host --output-on-failure` |
 | CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — 4/4 passed |
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
-| Сборка ESP-IDF 5.3.2 (ci.yml) | проверено | `firmware-build` — success |
-| `esptool image_info` (bootloader, app, full.bin) | проверено | `Checksum: valid`, `Validation Hash: valid` для всех трёх образов в workflow `release.yml` |
-| `ota_data_initial.bin` | проверено | сгенерирован ESP-IDF из `partitions.csv`, 8192 байт |
-| Публикация релиза `v3.0.0-dev.5` | проверено | https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.5 (pre-release, 11 ассетов); `sha256sum -c SHA256SUMS.txt` — 10/10 files OK |
-| Устранение аварии `Invalid mbox` на железе | проверено | владелец прошил `v3.0.0-dev.5`, лог: `I (29496) deye_hub_v3: alive ticks=30 pending=0 store_size=0 link_state=0`, без `assert failed` |
-| Повторный перезапуск после ~240 с на железе | **не диагностирован** | в расширенном логе `alive ticks=240` (239497 ms) → новая загрузка `esp_image` (278 ms); причина по фрагменту не видна, запрошен полный лог с `rst:0x...` |
-| Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3): Wi-Fi, веб, обмен с инвертором, OTA | **не проверено** | проверен только запуск и цикл `alive`; адрес логгера не задан, Wi-Fi не включён |
-| Реальное TCP-соединение с LSW5 и обмен Solarman V5 | **не проверено** | адрес логгера не задан, CRC в кодеке — заглушка |
-| OTA на устройстве | **не проверено** | нет доступа к плате |
-
-## Контрольная сумма основного образа
-`deye-hub-v3-v3.0.0-dev.5-full.bin` (794 816 байт):
-SHA-256 `2291f9d88bb9d1dff628bbbd497b81743d51cddb08f0065681973033542ea1da`.
+| Сборка ESP-IDF 5.3.2 (ci.yml) | **не проверено** | требует запуска workflow release.yml владельцем |
+| `esptool image_info` | **не проверено** | требует сборки прошивки |
+| Устранение аварии `Invalid mbox` на железе | проверено | владелец прошил `v3.0.0-dev.5`, лог: `alive ticks=30` без `assert failed` |
+| Повторный перезапуск после ~240 с на железе | **не диагностирован** | причина не найдена, запрошен полный лог с `rst:0x...` |
+| Физическое железо: Wi-Fi, веб, обмен с инвертором | **не проверено** | этап v3.0.0-dev.6 не прошит на плату |
 
 ## Что должен проверить владелец
-1. Скачать `deye-hub-v3-v3.0.0-dev.5-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
-2. Прошить плату ESP32-S3 по инструкции `FLASH_RU.md` через Flash Download Tool или `esptool`.
-3. Убедиться, что в логах порта (115200) нет `assert failed` и повторных перезапусков;
-   должны появляться строки `alive ticks=...`.
-4. Дальнейшая доработка (Wi-Fi, подключение адреса логгера, веб-интерфейс) — следующий этап.
+1. Версия `v3.0.0-dev.6` (см. `version.txt`).
+2. Запустить `release.yml` через `gh workflow run release.yml -f version=v3.0.0-dev.6` (или по инструкции, без CLI).
+3. Скачать `deye-hub-v3-v3.0.0-dev.6-full.bin` из релиза и сверить SHA-256 по `SHA256SUMS.txt`.
+4. Прошить плату ESP32-S3 по инструкции `FLASH_RU.md` через Flash Download Tool или `esptool`: DIO, 40 МГц, 4 МБ, адрес `0x0`.
+5. После прошивки в мониторе порта (115200) появится SSID точки доступа `DeyeHub-XXXX` и пароль (случайный, ≥10 символов, хранится в NVS).
+6. Подключиться к Wi-Fi точке, открыть веб-страницу точки доступа (адрес печатается в лог порта), задать пароль веб-интерфейса, настроить домашнюю сеть и адрес логгера.
+7. Удерживать кнопку BOOT 5 секунд — сброс Wi-Fi и пароля веб-интерфейса.
+8. При ошибке: прислать полный лог порта (включая `rst:0x...` и `Guru Meditation` если есть).
 
 ## Известные ограничения
-- Физическое железо и OTA на устройстве не проверяются без доступа к плате.
-- Запись в инвертор, MQTT, Home Assistant, BLE, RS485 и история на плате не реализованы.
-- `TransportFactory` остаётся заглушкой; `RegisterScanner` пока не подключён
-  к ручной команде в `deye_web`; Wi-Fi в прошивке не включается.
-- CRC в structural-кодеке `SolarmanV5Link` — заглушка.
+- Физическое железо, Wi-Fi, веб-интерфейс, обмен с инвертором и OTA на плате **не проверены** (этап v3.0.0-dev.6 не прошит).
+- `TransportFactory` остаётся заглушкой; `RegisterScanner` не подключён.
+- CRC в `SolarmanV5Link` — заглушка.

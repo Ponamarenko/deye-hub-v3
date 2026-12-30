@@ -29,6 +29,12 @@ set(CONFIG_SOURCES
     ../../components/deye_config/config.cpp
 )
 
+# Mock ESP-IDF / FreeRTOS for host testing of ESP-IDF-dependent components.
+set(MOCK_SOURCES
+    mocks/mocks.cpp
+)
+include_directories(mocks)
+
 set(SCHEDULER_SOURCES
     ../../components/deye_core/scheduler/scheduler.cpp
     ../../components/deye_core/scheduler/request.cpp
@@ -47,6 +53,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_config
     ${CMAKE_CURRENT_SOURCE_DIR}/../../sim
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core/transport
+    ${CMAKE_CURRENT_SOURCE_DIR}/mocks
 )
 
 # Test executables
@@ -61,6 +68,10 @@ target_link_libraries(test_store gtest gtest_main)
 
 add_executable(test_config test_config.cpp ${CONFIG_SOURCES})
 target_link_libraries(test_config gtest gtest_main)
+
+add_executable(test_session test_session.cpp mocks/mocks.cpp ../../components/deye_web/session.cpp)
+target_link_libraries(test_session gtest gtest_main)
+target_include_directories(test_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_web)
 
 add_executable(test_scheduler test_scheduler.cpp ${SCHEDULER_SOURCES})
 target_link_libraries(test_scheduler gtest gtest_main)
@@ -135,24 +146,25 @@ add_test(NAME V5Frames COMMAND test_v5_frames)
 add_test(NAME Survey COMMAND test_survey)
 add_test(NAME Config COMMAND test_config)
 add_test(NAME TcpTransport COMMAND test_tcp_transport)
+add_test(NAME Session COMMAND test_session)
 
 # Test runner script
 add_custom_command(
     OUTPUT test_results.txt
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure > test_results.txt
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 add_custom_target(run_tests ALL
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 # Ensure test executables are built
 add_custom_target(build_tests ALL
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session
 )
 # Hardened flags for core and simulator translation units.
 # GTest itself requires exceptions/RTTI, so flags are applied per source file.

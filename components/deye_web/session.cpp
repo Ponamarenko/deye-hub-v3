@@ -56,7 +56,7 @@ std::string SessionManager::create_session(uint32_t ttl_seconds) {
     return token;
 }
 
-bool SessionManager::validate(const std::string& token) const {
+bool SessionManager::validate(const std::string& token) {
     if (token.empty() || mutex_ == nullptr) {
         return false;
     }

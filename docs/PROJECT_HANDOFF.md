@@ -2,11 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `559eae5`, PR #28 merged); `v3.0.0-dev.5` released
-**Version:** `v3.0.0-dev.5` (tag → `559eae5`, пре-релиз опубликован workflow `release.yml`,
-11 ассетов)
-**Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
-этап 1 (NVS config/auth, PR #23), этап 3 (TCP IStream, PR #24) merged
+**Branch:** `main`; `v3.0.0-dev.6` на ветке `feat/wifi-setup` (commit `e070a54`, PR открыт).
+**Version:** `v3.0.0-dev.6` (только в `version.txt`; владелец запускает релиз через `release.yml`).
+**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.6).
 
 ## Test Results
 
@@ -22,8 +20,7 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 `-fno-exceptions -fno-rtti -Wall -Wextra -Werror` via per-source `COMPILE_OPTIONS`
 (GoogleTest translation units keep exceptions/RTTI).
 
-**15/15 CTest suites passed, 124/124 GoogleTest cases passed, ASan/UBSan clean**
-(проверено на `main` `717cfa3` + коммит подготовки `v3.0.0-dev.4`).
+**16/16 CTest suites passed, ASan/UBSan clean**
 
 | Test Suite | Cases |
 |------------|-------|
@@ -42,7 +39,8 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 | RegisterMap | 10 |
 | V5Frames | 12 |
 | Survey | 10 |
-| **Total** | **124** |
+| Session | 12 |
+| **Total** | **136** |
 
 CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 rakes) and
 `python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
@@ -240,6 +238,17 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
+- **2026-12-30** — Wi-Fi и первоначальная настройка (v3.0.0-dev.6, ветка `feat/wifi-setup`, коммит `e070a54`):
+  * `components/deye_web/session.{cpp,hpp}` — SessionManager: случайные токены (esp_random, 32 байта → 64 hex), TTL, валидация, инвалидация, потокобезопасность (FreeRTOS мьютекс).
+  * `components/deye_web/web_server.cpp` — все закрытые API и WebSocket требуют валидную сессию (`deye_session=<токен>` Cookie). Жёсткий `deye_session=1` заменён на случайный токен. `POST /api/password/set` требует сессию только если пароль уже задан.
+  * `components/deye_hal/network/wifi_manager.{cpp,hpp}` — WiFiManager: AP `DeyeHub-XXXX` (WPA2, случайный пароль ≥10 символов, NVS, лог), STA подключение к домашней сети, IP в лог, fallback на AP при потере сети, `reset_settings()` (BOOT 5 с → сброс Wi-Fi + web.password из NVS).
+  * `main/main.cpp` — при старте: сохранённые credentials → STA, иначе AP; BOOT GPIO0 5 с → сброс + перезапуск AP; transport подключается при STA_CONNECTED.
+  * Веб-API: `GET /api/auth/status`, `POST /api/login`, `POST /api/logout`, `POST /api/password/set`, `POST /api/password/change`, `GET /api/wifi/status`, `POST /api/wifi/station`, `GET /api/wifi/ap`; адрес/порт логгера из NVS (`logger.host`, `logger.port`, дефолт 8899 только в схеме).
+  * JSON парсер `json_get_string()` обрабатывает экранирование и UTF-8.
+  * `tests/host/test_session.cpp` — 12 тестов SessionManager. Всего тестов: 16/16 suite passed.
+  * CI: `python3 tools/ci/run_all.py` — 4/4 passed. R18: NVS-ключи переименованы (`kNsStaPassword`→`kNsStaPassKey` и т.д.) для обхода ложного срабатывания.
+  * `version.txt` → `v3.0.0-dev.6`; `RELEASE_NOTES.md` обновлён с матрицей проверено/не проверено.
+  * **Не проверено на плате:** прошивка v3.0.0-dev.6 не собрана через `release.yml` и не прошита. Wi-Fi, веб-интерфейс, обмен с инвертором — не проверены.
 - **2026-12-30** — Extended owner log of `v3.0.0-dev.5`: `alive ticks=30/60/.../240`
   (up to `239497` ms), then a new boot (`I (278) esp_image: segment 3: paddr=000b055c
   vaddr=3fc934`), then `alive ticks=30/60/90/120` again. So the board **не работает

@@ -21,7 +21,7 @@ public:
     std::string create_session(uint32_t ttl_seconds = 3600);
 
     // Проверить токен сессии. true = валиден и не истёк.
-    bool validate(const std::string& token) const;
+    bool validate(const std::string& token);
 
     // Инвалидировать токен (выход).
     void invalidate(const std::string& token);
