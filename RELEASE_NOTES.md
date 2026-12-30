@@ -22,15 +22,17 @@
 | CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — 4/4 passed |
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
 | Сборка ESP-IDF 5.3.2 (ci.yml) | проверено | `firmware-build` — success |
-| `esptool image_info` (bootloader, app, full.bin) | в workflow `release.yml` | выполняется при сборке релиза |
-| `ota_data_initial.bin` | в workflow `release.yml` | генерируется ESP-IDF из `partitions.csv` |
+| `esptool image_info` (bootloader, app, full.bin) | проверено | `Checksum: valid`, `Validation Hash: valid` для всех трёх образов в workflow `release.yml` |
+| `ota_data_initial.bin` | проверено | сгенерирован ESP-IDF из `partitions.csv`, 8192 байт |
+| Публикация релиза `v3.0.0-dev.5` | проверено | https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.5 (pre-release, 11 ассетов); `sha256sum -c SHA256SUMS.txt` — 10/10 files OK |
 | Устранение перезапуска на железе | **требует проверки владельцем** | лог `v3.0.0-dev.4` содержал `Invalid mbox`; исправление проверено сборкой, не на плате |
 | Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3) | **не проверено** | владелец прошивает через Flash Download Tool / esptool |
 | Реальное TCP-соединение с LSW5 и обмен Solarman V5 | **не проверено** | адрес логгера не задан, CRC в кодеке — заглушка |
 | OTA на устройстве | **не проверено** | нет доступа к плате |
 
 ## Контрольная сумма основного образа
-Будет заполнена после публикации релиза через `release.yml`.
+`deye-hub-v3-v3.0.0-dev.5-full.bin` (794 816 байт):
+SHA-256 `2291f9d88bb9d1dff628bbbd497b81743d51cddb08f0065681973033542ea1da`.
 
 ## Что должен проверить владелец
 1. Скачать `deye-hub-v3-v3.0.0-dev.5-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
