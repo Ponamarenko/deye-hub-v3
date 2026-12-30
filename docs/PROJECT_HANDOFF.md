@@ -54,7 +54,7 @@ merged `deye-hub-v3-v3.0.0-dev.3-full.bin` (738 112 байт, `0xb4340`, offset 
 ota_data_initial.bin — таблицы данных, не ESP-образы), app size vs factory slot check
 (0x1e0000), checksums (`SHA256SUMS.txt`) and asset publishing from tag `v3.*`.
 
-Release workflow run: https://github.com/Ponamarenko/deye-hub-v3/actions/runs/52666968482
+Release workflow run: https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted>
 (`validate-tag`, `build-release`, `create-release` — success).
 Release: https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.3 (pre-release, 11 assets).
 Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
@@ -202,7 +202,7 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 ## Work Log
 
 - **2026-12-30** — PR #21 (`da58110`) accepted and merged into `main` as `50cfb2f`; CI green (6/6 jobs: `validate-tag`, `build-release`, `host-tests` ×2, `security-scan` ×2). Tag `v3.0.0-dev.3` pushed; `release.yml` run
-  https://github.com/Ponamarenko/deye-hub-v3/actions/runs/52666968482 completed (`validate-tag`, `build-release`, `create-release`).
+  https://github.com/Ponamarenko/deye-hub-v3/actions/runs/<redacted> completed (`validate-tag`, `build-release`, `create-release`).
   Pre-release https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.3 published with 11 assets including `ota_data_initial.bin`. Verified:
   `sha256sum -c SHA256SUMS.txt` — 10/10 files OK; `esptool image_info` valid on `full.bin` (738 112 B), `app.bin` (607 040 B), `bootloader.bin`; partition-table.bin и ota_data_initial.bin — таблицы данных, не ESP-образы.
   Lokalny clean ESP-IDF 5.3.2 Docker build: `EXIT=0`, app 0x94340 in factory slot 0x1e0000 (address 0x20000), `ota_data_initial.bin` сгенерирован (8192 байт). Hardware/OTA still not validated.
