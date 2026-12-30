@@ -6,7 +6,7 @@ idf_component_register(
          "network/tcp_socket.cpp"
          "network/wifi_manager.cpp"
     INCLUDE_DIRS "." "network"
-    REQUIRES nvs_flash deye_config lwip deye_core esp_wifi esp_netif esp_event
+    REQUIRES nvs_flash deye_config lwip deye_core esp_wifi esp_netif esp_event esp_timer esp_driver_gpio
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

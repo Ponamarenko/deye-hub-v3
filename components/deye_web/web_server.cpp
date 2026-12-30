@@ -661,17 +661,17 @@ void ws_broadcast_registers() {
 
 // WebServer implementation ------------------------------------------------
 
-struct deye::WebServer::Impl {
+struct deye_web::WebServer::Impl {
     httpd_handle_t server = nullptr;
     bool running = false;
     deye_config::IConfigStore* config_store = nullptr;
 };
 
-deye::WebServer::WebServer() : impl_(std::make_unique<Impl>()) {
+deye_web::WebServer::WebServer() : impl_(std::make_unique<Impl>()) {
     g_ws_mutex = xSemaphoreCreateMutex();
 }
 
-deye::WebServer::~WebServer() {
+deye_web::WebServer::~WebServer() {
     stop();
     if (g_ws_mutex) {
         vSemaphoreDelete(g_ws_mutex);
@@ -679,8 +679,8 @@ deye::WebServer::~WebServer() {
     }
 }
 
-int deye::WebServer::start(deye::Store* store, deye_config::IConfigStore* config_store,
-                           uint16_t port) {
+int deye_web::WebServer::start(deye::Store* store, deye_config::IConfigStore* config_store,
+                               uint16_t port) {
     g_store = store;
     impl_->config_store = config_store;
     g_config_store = config_store;
@@ -746,11 +746,11 @@ int deye::WebServer::start(deye::Store* store, deye_config::IConfigStore* config
     return 0;
 }
 
-void deye::WebServer::broadcast_registers() {
+void deye_web::WebServer::broadcast_registers() {
     ws_broadcast_registers();
 }
 
-void deye::WebServer::stop() {
+void deye_web::WebServer::stop() {
     if (g_server) {
         httpd_stop(g_server);
         g_server = nullptr;
@@ -760,11 +760,11 @@ void deye::WebServer::stop() {
     for (int& fd : g_ws_fds) fd = -1;
 }
 
-bool deye::WebServer::is_running() const {
+bool deye_web::WebServer::is_running() const {
     return impl_->running;
 }
 
-void deye::WebServer::set_wifi_manager(deye_hal::WiFiManager* wifi_manager) {
+void deye_web::WebServer::set_wifi_manager(deye_hal::WiFiManager* wifi_manager) {
     g_wifi_manager = wifi_manager;
 }
 

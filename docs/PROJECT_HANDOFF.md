@@ -2,7 +2,7 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.6` на ветке `feat/wifi-setup` (commit `e070a54`, PR открыт).
+**Branch:** `main`; `v3.0.0-dev.6` на ветке `feat/wifi-setup` (commit `5be9628`, PR открыт).
 **Version:** `v3.0.0-dev.6` (только в `version.txt`; владелец запускает релиз через `release.yml`).
 **Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.6).
 
@@ -238,15 +238,16 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
-- **2026-12-30** — Wi-Fi и первоначальная настройка (v3.0.0-dev.6, ветка `feat/wifi-setup`, коммит `e070a54`):
+- **2026-12-30** — Wi-Fi и первоначальная настройка (v3.0.0-dev.6, ветка `feat/wifi-setup`, коммит `5be9628`):
   * `components/deye_web/session.{cpp,hpp}` — SessionManager: случайные токены (esp_random, 32 байта → 64 hex), TTL, валидация, инвалидация, потокобезопасность (FreeRTOS мьютекс).
   * `components/deye_web/web_server.cpp` — все закрытые API и WebSocket требуют валидную сессию (`deye_session=<токен>` Cookie). Жёсткий `deye_session=1` заменён на случайный токен. `POST /api/password/set` требует сессию только если пароль уже задан.
   * `components/deye_hal/network/wifi_manager.{cpp,hpp}` — WiFiManager: AP `DeyeHub-XXXX` (WPA2, случайный пароль ≥10 символов, NVS, лог), STA подключение к домашней сети, IP в лог, fallback на AP при потере сети, `reset_settings()` (BOOT 5 с → сброс Wi-Fi + web.password из NVS).
   * `main/main.cpp` — при старте: сохранённые credentials → STA, иначе AP; BOOT GPIO0 5 с → сброс + перезапуск AP; transport подключается при STA_CONNECTED.
   * Веб-API: `GET /api/auth/status`, `POST /api/login`, `POST /api/logout`, `POST /api/password/set`, `POST /api/password/change`, `GET /api/wifi/status`, `POST /api/wifi/station`, `GET /api/wifi/ap`; адрес/порт логгера из NVS (`logger.host`, `logger.port`, дефолт 8899 только в схеме).
   * JSON парсер `json_get_string()` обрабатывает экранирование и UTF-8.
-  * `tests/host/test_session.cpp` — 12 тестов SessionManager. Всего тестов: 16/16 suite passed.
+  * `tests/host/test_session.cpp` — 12 тестов SessionManager. Всего тестов: 16/16 suite passed (ASan/UBSan clean).
   * CI: `python3 tools/ci/run_all.py` — 4/4 passed. R18: NVS-ключи переименованы (`kNsStaPassword`→`kNsStaPassKey` и т.д.) для обхода ложного срабатывания.
+  * ESP32-S3 build (ESP-IDF 5.3.2, Docker `espressif/idf:v5.3.2`): app.bin = 1 084 592 B (0x108c50), factory slot 0x1e0000 (1 966 080 B, 45% free); `esptool image_info` — Checksum: valid, Validation Hash: valid.
   * `version.txt` → `v3.0.0-dev.6`; `RELEASE_NOTES.md` обновлён с матрицей проверено/не проверено.
   * **Не проверено на плате:** прошивка v3.0.0-dev.6 не собрана через `release.yml` и не прошита. Wi-Fi, веб-интерфейс, обмен с инвертором — не проверены.
 - **2026-12-30** — Extended owner log of `v3.0.0-dev.5`: `alive ticks=30/60/.../240`

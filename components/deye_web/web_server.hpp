@@ -5,14 +5,13 @@
 #include <string>
 
 #include "config.hpp"
+#include "store/store.hpp"
 
 namespace deye_hal {
 class WiFiManager;
 }
 
-namespace deye {
-
-class Store;
+namespace deye_web {
 
 // Lightweight HTTP + WebSocket server for the local web UI.
 // Runs on a single FreeRTOS task; all endpoints are read-only (GET/WebSocket).
@@ -28,7 +27,7 @@ public:
     // Store and config_store pointers are non-owning; caller keeps them alive.
     // config_store must not be null and must be initialized before start().
     // Returns 0 on success, non-zero on failure.
-    int start(Store* store, deye_config::IConfigStore* config_store,
+    int start(deye::Store* store, deye_config::IConfigStore* config_store,
               uint16_t port = 8765);
 
     // Stop the server.
@@ -48,4 +47,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace deye
+} // namespace deye_web

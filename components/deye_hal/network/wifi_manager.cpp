@@ -8,6 +8,8 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "driver/gpio.h"
+#include "lwip/ip4_addr.h"
 #include "nvs_config_store.hpp"
 
 namespace deye_hal {
@@ -42,6 +44,7 @@ WiFiManager::~WiFiManager() {
 bool WiFiManager::init() {
     ESP_LOGI(kTag, "init: initialising TCP/IP stack and event loop");
 
+    esp_err_t err;
     // esp_netif_init() is idempotent: if already initialised, it returns
     // ESP_ERR_INVALID_STATE which is not fatal here.
     err = esp_netif_init();
@@ -86,7 +89,7 @@ bool WiFiManager::init() {
     }
 
     // Wi-Fi storage in NVS (credentials persist across reboots).
-    esp_wifi_set_storage(WIFI_STORAGE_NVS);
+    esp_wifi_set_storage(WIFI_STORAGE_RAM);
 
     set_state(State::Starting);
     ESP_LOGI(kTag, "init: Wi-Fi stack initialised");
@@ -144,7 +147,6 @@ bool WiFiManager::start_ap() {
     ap_config.ap.ssid_len = std::strlen(ap_ssid_.c_str());
     std::strncpy(reinterpret_cast<char*>(ap_config.ap.password), ap_password_.c_str(),
                  sizeof(ap_config.ap.password) - 1);
-    ap_config.ap.password_len = std::strlen(ap_password_.c_str());
     ap_config.ap.channel = 1;
     ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap_config.ap.max_connection = 4;
@@ -264,7 +266,9 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
         }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* ip_event = static_cast<ip_event_got_ip_t*>(event_data);
-        std::string ip = ip4addr_ntoa(&ip_event->ip_info.ip);
+        char buf[16];
+esp_ip4addr_ntoa(&ip_event->ip_info.ip, buf, sizeof(buf));
+std::string ip(buf);
         sta_ip_ = ip;
         ESP_LOGI(kTag, "event: STA got IP %s", ip.c_str());
         set_state(State::STA_CONNECTED);
@@ -330,7 +334,7 @@ bool WiFiManager::store_sta_credentials(const char* ssid, const char* password) 
 }
 
 bool WiFiManager::load_sta_credentials(std::string& ssid,
-                                      std::string& password) const {
+                                      std::string& password) {
     NvsConfigStore store;
     if (!store.init()) {
         return false;

@@ -3,6 +3,11 @@
 #include <sstream>
 #include <iomanip>
 
+#if defined(ESP_IDF_VERSION)
+#include "esp_random.h"
+#include "esp_timer.h"
+#endif
+
 namespace deye_web {
 
 SessionManager& SessionManager::instance() {
@@ -13,9 +18,14 @@ SessionManager& SessionManager::instance() {
 std::string SessionManager::generate_token() {
     // 32 random bytes -> 64 hex characters. esp_random() uses the hardware RNG.
     uint8_t bytes[32];
+#if defined(ESP_IDF_VERSION)
+    esp_fill_random(bytes, sizeof(bytes));
+#else
+    // Host test: use esp_random() directly (mocked in tests/host/mocks/mocks.cpp)
     for (size_t i = 0; i < sizeof(bytes); ++i) {
         bytes[i] = static_cast<uint8_t>(esp_random() & 0xFF);
     }
+#endif
     std::stringstream ss;
     ss << std::hex << std::setfill('0');
     for (size_t i = 0; i < sizeof(bytes); ++i) {

@@ -65,9 +65,16 @@ public:
     // Обработчик события Wi-Fi (вызывается из event loop).
     void on_event(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data);
 
+    // Статический обработчик события Wi-Fi (для регистрации в ESP-IDF).
+    static void static_event_handler(void* arg, esp_event_base_t event_base,
+                                     int32_t event_id, void* event_data);
+
     // Сбросить настройки Wi-Fi и пароль веб-интерфейса (кнопка BOOT, 5 секунд).
     // Вызывается из main loop.
     bool reset_settings();
+
+    // Загрузить сохранённые STA credentials (SSID + пароль).
+    bool load_sta_credentials(std::string& ssid, std::string& password);
 
 private:
     State state_ = State::Unknown;
@@ -90,7 +97,6 @@ private:
     bool store_ap_credentials();
     bool load_ap_credentials();
     bool store_sta_credentials(const char* ssid, const char* password);
-    bool load_sta_credentials(std::string& ssid, std::string& password);
     void clear_sta_credentials();
 };
 

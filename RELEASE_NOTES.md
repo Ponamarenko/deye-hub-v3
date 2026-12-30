@@ -43,8 +43,8 @@
 | Хост-тесты (16/16 suite, ASan/UBSan) | проверено | `ctest --test-dir build/host --output-on-failure` |
 | CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — 4/4 passed |
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
-| Сборка ESP-IDF 5.3.2 (ci.yml) | **не проверено** | требует запуска workflow release.yml владельцем |
-| `esptool image_info` | **не проверено** | требует сборки прошивки |
+| Сборка ESP-IDF 5.3.2 (Docker) | проверено | `idf.py build` → EXIT=0; app.bin = 1 084 592 B, factory 0x1e0000 (45% free) |
+| `esptool image_info` | проверено | `esptool.py image_info build/deye_hub_v3.bin` → Checksum: valid, Validation Hash: valid |
 | Устранение аварии `Invalid mbox` на железе | проверено | владелец прошил `v3.0.0-dev.5`, лог: `alive ticks=30` без `assert failed` |
 | Повторный перезапуск после ~240 с на железе | **не диагностирован** | причина не найдена, запрошен полный лог с `rst:0x...` |
 | Физическое железо: Wi-Fi, веб, обмен с инвертором | **не проверено** | этап v3.0.0-dev.6 не прошит на плату |

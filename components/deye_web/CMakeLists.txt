@@ -4,7 +4,7 @@ idf_component_register(
     SRCS "web_server.cpp"
          "session.cpp"
     INCLUDE_DIRS "."
-    REQUIRES deye_core deye_config
+    REQUIRES deye_core deye_config deye_hal
     PRIV_REQUIRES esp_http_server esp_timer esp_app_format esp_wifi esp_system esp_event
     EMBED_FILES "data/www/index.html" "data/www/style.css" "data/www/app.js"
 )

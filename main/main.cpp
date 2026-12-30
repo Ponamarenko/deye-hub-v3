@@ -133,7 +133,7 @@ extern "C" void app_main(void) {
     }
 
     // Web server (started before Wi-Fi so it can serve the AP page).
-    deye::WebServer web_server;
+    deye_web::WebServer web_server;
     web_server.set_wifi_manager(&wifi_manager);
     if (web_server.start(&store, &config_store, 8765) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
@@ -186,7 +186,7 @@ extern "C" void app_main(void) {
             } else if (!transport_connected &&
                        now_ms - boot_press_start_ms >= kBootHoldMs) {
                 ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
-                         kBootHoldMs);
+                         (unsigned int)kBootHoldMs);
                 wifi_manager.reset_settings();
                 // After reset, restart AP for re-setup.
                 if (!wifi_manager.start_ap()) {
