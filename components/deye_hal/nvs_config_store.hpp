@@ -6,6 +6,9 @@
 #include <string>
 #include <vector>
 
+#include <nvs.h>
+#include <nvs_flash.h>
+
 namespace deye_hal {
 
 // NvsConfigStore — реализация deye_config::IConfigStore поверх ESP-IDF NVS.
