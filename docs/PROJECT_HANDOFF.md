@@ -2,8 +2,8 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `4dcca14`, PR #18 merged); `fix/release-notes-size-append` prepared, PR pending
-**Version:** v3.0.0-dev.2 (tag `v3.0.0-dev.2`, pre-release published)
+**Branch:** `main` (commit `2c82ffe`, PR #20 merged); `fix/release-v3.0.0-dev.3` prepared, PR pending
+**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.2` published; tag `v3.0.0-dev.3` pending)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation
 
 ## Test Results
@@ -175,7 +175,8 @@ as command substitution. Fixed in `.github/workflows/release.yml` on
 - `deye-hub-v3-<версия>-full.bin` — полный образ прошивки (адрес `0x0`, `esptool merge_bin`, Flash DIO / 40 MHz / 4MB)
 - `bootloader.bin` — загрузчик (адрес `0x0`)
 - `partition-table.bin` — таблица разделов (адрес `0x8000`, по `partitions.csv`)
-- `app.bin` — образ приложения (адрес `0x10000`, слот `0x3f0000`)
+- `app.bin` — образ приложения (адрес по `partitions.csv`, слот `factory`)
+- `ota_data_initial.bin` — initial OTA data partition (сгенерирован ESP-IDF из `partitions.csv`)
 - `deye-hub-v3-<версия>-src.tar.gz` — архив исходного кода (`git archive HEAD`)
 - `FLASH_RU.md` — инструкция по прошивке (русский, без командной строки)
 - `RELEASE_NOTES_RU.md` — примечания к выпуску (русский) с матрицей «проверено / не проверено»
@@ -187,12 +188,11 @@ as command substitution. Fixed in `.github/workflows/release.yml` on
 - `SHA256SUMS.txt` — контрольные суммы всех файлов релиза
 
 Обязательно: `esptool image_info` пройден для всех загрузочных образов (`full.bin`, `app.bin`,
-`bootloader.bin`; `partition-table.bin` — таблица разделов, не ESP-образ), проверка размера
-приложения против слота `0x3f0000`, версия совпадает с `version.txt` и тегом `v3.*`.
-`ota_data_initial.bin` из `AGENTS.md` §6.3 не создаётся: текущая `partitions.csv` не содержит
-OTA-разделов и не подлежит изменению без отдельного разрешения владельца (противоречие
-зафиксировано в `RELEASE_NOTES.md`). Сервер `devos` недоступен, поэтому сборка выполняется
-в Docker-образе `espressif/idf:v5.3.2` в CI/workflow релиза.
+`bootloader.bin`; `partition-table.bin` и `ota_data_initial.bin` — таблицы данных, не ESP-образы),
+проверка размера приложения против слота `factory` (по `partitions.csv`), версия совпадает с
+`version.txt` и тегом `v3.*`. Каждый релиз (включая `dev`/`rc`) содержит `ota_data_initial.bin`.
+Сервер `devos` недоступен, поэтому сборка выполняется в Docker-образе
+`espressif/idf:v5.3.2` в CI/workflow релиза.
 
 ### Правила работы (из AGENTS.md §2)
 

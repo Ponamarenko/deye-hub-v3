@@ -1,7 +1,7 @@
 # Release Notes — Deye Hub v3
 
 ## Версия
-`v3.0.0-dev.2` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
+`v3.0.0-dev.3` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
 
 ## Что изменено
 - **Исправление сборки ESP32-S3 (ESP-IDF 5.3.2):**
@@ -14,9 +14,10 @@
   - исправлено создание `SHA256SUMS.txt` (ранее `cd release && sha256sum * > SHA256SUMS.txt` создавал файл внутри `release/release`);
   - сборка, `idf.py size`, `esptool merge_bin`, `esptool image_info`, проверка размера приложения против слота `0x3f0000`, формирование `USB_RECOVERY.zip`, `FLASH_RU.md`, `RELEASE_NOTES_RU.md`, `IDF_SIZE.txt` и архива исходников выполняются в одном шаге внутри `espressif/idf:v5.3.2`;
   - `esptool image_info` вызывается только для загрузочных образов (`full.bin`, `app.bin`, `bootloader.bin`); `partition-table.bin` — таблица разделов, не ESP-образ;
-  - `ota_data_initial.bin` не создаётся, потому что текущая `partitions.csv` содержит единственную фабричную область `factory` без OTA-разделов (см. противоречие ниже).
+  - `ota_data_initial.bin` публикуется в каждом выпуске, так как `partitions.csv` содержит разделы `factory`, `ota_1` и `data, ota` (otadata).
 - **CI (`.github/workflows/ci.yml`):** добавлена задача `firmware-build` (сборка ESP32-S3, `idf.py size`, `esptool image_info`).
-- **Документация:** `README.md`, `RELEASE_NOTES.md`, `docs/PROJECT_HANDOFF.md` приведены к версии `v3.0.0-dev.2` и фактическому статусу.
+- **OTA:** `AGENTS.md` §6 обновлён — каждый релиз (включая `dev`/`rc`) содержит `ota_data_initial.bin`; `partitions.csv` меняется только для обеспечения OTA.
+- **Документация:** `README.md`, `RELEASE_NOTES.md`, `docs/PROJECT_HANDOFF.md` приведены к версии `v3.0.0-dev.3` и фактическому статусу.
 
 ## Матрица проверено / не проверено
 
@@ -28,25 +29,21 @@
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
 | Сборка ESP-IDF 5.3.2 (чистый каталог, Docker) | проверено локально | `idf.py build` + `idf.py size` — `EXIT=0`, `deye_hub_v3.bin` 0x94340 (606 928 байт), слот 0x3f0000, 85% free |
 | `esptool image_info` (bootloader, app, full.bin) | проверено локально | `Checksum: valid`, `Validation Hash: valid` для загрузочных образов |
-| `emit` ассетов релиза (`merge_bin`, `SHA256SUMS.txt`) | проверено локально (симуляция шагов workflow) | `Wrote 0xa4340 bytes ... ready to flash to offset 0x0`, `SHA256SUMS.txt` создан |
+| `ota_data_initial.bin` | проверено локально | сгенерирован ESP-IDF (8192 байт) из `partitions.csv` |
 | GitHub Actions `ci.yml` / `release.yml` | **не проверено** | запустится после push ветки/тега в GitHub |
-| Публикация релиза `v3.0.0-dev.2` | **не выполнена** | ожидает приёмки PR владельцем и пуша тега |
+| Публикация релиза `v3.0.0-dev.3` | **не выполнена** | ожидает приёмки PR владельцем и пуша тега |
 | Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3) | **не проверено** | владелец прошивает через Flash Download Tool |
-| OTA на устройстве | **не проверено** | нет OTA-разделов в `partitions.csv` и нет доступа к плате |
-
-## Противоречие требований (требуется решение владельца)
-
-Требование `AGENTS.md` §6.3 включает `ota_data_initial.bin` в каждый релиз, но правила безопасности запрещают менять `partitions.csv`, а текущая таблица содержит только `factory` без OTA-разделов. ESP-IDF не генерирует `ota_data_initial.bin` для такой таблицы, а создание файла вручную запрещено §2.1. Предложение: на `v3.0.0-dev.2` публиковать релиз без `ota_data_initial.bin` с явной пометкой «OTA не поддерживается текущей таблицей разделов»; если нужен OTA — отдельное разрешение владельца на изменение `partitions.csv` и повторную проверку сборки.
+| OTA на устройстве | **не проверено** | нет доступа к плате |
 
 ## Что должен проверить владелец
 1. Принять PR с зелёным CI.
-2. После публикации релиза `v3.0.0-dev.2` скачать `deye-hub-v3-v3.0.0-dev.2-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
+2. После публикации релиза `v3.0.0-dev.3` скачать `deye-hub-v3-v3.0.0-dev.3-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
 3. Прошить плату ESP32-S3 по инструкции `FLASH_RU.md` через Flash Download Tool по USB.
 4. Открыть веб-интерфейс на порту 8765, задать пароль при первом входе.
 5. Зафиксировать приёмку на железе.
 
 ## Известные ограничения
-- Физическое железо и OTA не проверялись; OTA не поддерживается текущей таблицей разделов.
+- Физическое железо и OTA на устройстве не проверяются без доступа к плате.
 - Запись в инвертор, MQTT, Home Assistant, BLE, RS485 и история на плате не реализованы.
 - Авторизация — заглушка: пароль не проверяется и хранится только в оперативной памяти; подключение NVS ещё не выполнено.
 - `TransportFactory` возвращает `nullptr`; опрос реального инвертора и наполнение `Store` не подключены.
