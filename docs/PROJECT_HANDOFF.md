@@ -2,11 +2,12 @@
 
 ## Current Status
 
-**Branch:** `main` (commit `491f4f9`, PR #24 merged); `v3.0.0-dev.3` released
-**Version:** v3.0.0-dev.3 (tag `v3.0.0-dev.3` pushed, release published; after this release
-only source commits on `main`, no new tag/release yet)
+**Branch:** `main` (commit `717cfa3`, PR #25 merged); `v3.0.0-dev.4` prepared for release
+**Version:** `v3.0.0-dev.4` (`version.txt` bumped on branch `release/v3.0.0-dev.4`;
+published release `v3.0.0-dev.3` remains the latest published pre-release until
+`release.yml` completes for `v3.0.0-dev.4`)
 **Milestone:** M0 — Основание и ядро (core host-verified) + web UI + v1.7.x adaptation;
-этап 1 (NVS config/auth, PR #23) и этап 3 (TCP IStream, PR #24) merged
+этап 1 (NVS config/auth, PR #23), этап 3 (TCP IStream, PR #24) merged
 
 ## Test Results
 
@@ -22,30 +23,35 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 `-fno-exceptions -fno-rtti -Wall -Wextra -Werror` via per-source `COMPILE_OPTIONS`
 (GoogleTest translation units keep exceptions/RTTI).
 
-**13/13 CTest suites passed, 107/107 GoogleTest cases passed, ASan/UBSan clean.**
+**15/15 CTest suites passed, 124/124 GoogleTest cases passed, ASan/UBSan clean**
+(проверено на `main` `717cfa3` + коммит подготовки `v3.0.0-dev.4`).
 
 | Test Suite | Cases |
 |------------|-------|
 | LinkFSM | 6 |
 | LinkFactory | 9 |
 | Store | 9 |
+| Config | 5 |
 | Scheduler | 8 |
 | SchedulerDeterministic | 12 |
 | Transport | 4 |
+| TcpTransport | 6 |
 | Lsw5Simulator | 11 |
 | Lsw5SimulatorASan | 8 |
 | Retry | 7 |
 | Budget | 7 |
 | RegisterMap | 10 |
-| V5Frames | 8 |
-| Survey | 8 |
-| **Total** | **107** |
+| V5Frames | 12 |
+| Survey | 10 |
+| **Total** | **124** |
 
 CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 rakes) and
 `python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
 
-ESP32-S3 firmware build verified locally on a clean directory with Docker
-`espressif/idf:v5.3.2` (ESP-IDF 5.3.2): `idf.py set-target esp32s3`, `idf.py build`,
+ESP32-S3 firmware build (Docker `espressif/idf:v5.3.2`, ESP-IDF 5.3.2) is green
+in `ci.yml` `firmware-build` on commit `717cfa3` and on PR #24 head `3623388`.
+The `v3.0.0-dev.3` release artifacts were additionally verified locally on a clean directory:
+`idf.py set-target esp32s3`, `idf.py build`,
 `idf.py size` → `EXIT=0`; `deye_hub_v3.bin` = `0x94340` bytes (606 928), factory slot `0x1e0000`
 (адрес `0x20000` по `partitions.csv`), `0x35bcc0` bytes (85%) free; `ota_data_initial.bin`
 сгенерирован ESP-IDF (8192 байт) по `partitions.csv` (`factory`, `ota_1`, `data, ota`);

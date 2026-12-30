@@ -1,49 +1,69 @@
 # Release Notes — Deye Hub v3
 
 ## Версия
-`v3.0.0-dev.3` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
+`v3.0.0-dev.4` (единственный источник версии — `version.txt`, тег должен совпадать с ним)
 
-## Что изменено
-- **Исправление сборки ESP32-S3 (ESP-IDF 5.3.2):**
-  - `sdkconfig.defaults`: включён `CONFIG_HTTPD_WS_SUPPORT=y`, заданы `CONFIG_PARTITION_TABLE_CUSTOM=y` с `partitions.csv`, `CONFIG_ESPTOOLPY_FLASHMODE_DIO=y`, `CONFIG_ESPTOOLPY_FLASHFREQ_40M=y`; удалён неизвестный символ `CONFIG_DEYE_HUB_VERSION_FILE`.
-  - `main/main.cpp`: исправлен путь включения `web_server.hpp`, версия берётся из `esp_app_get_description()` (из `version.txt`), лог порта исправлен на 8765, добавлен вызов `broadcast_registers()`.
-  - `components/deye_web/CMakeLists.txt`: добавлены зависимости `esp_timer`, `esp_app_format`.
-  - `components/deye_web/web_server.cpp`: включён `esp_timer.h`, API WebSocket приведено к ESP-IDF 5.3.2 (`httpd_uri_t.is_websocket`, `httpd_ws_recv_frame`/`httpd_ws_send_frame`), исправлены символы `EMBED_FILES`, удалён CORS `*`, проверка сессии усилена до `deye_session=1`, неиспользуемый `g_session_valid` удалён, версия в `/api/status` берётся из образа.
-  - `main/CMakeLists.txt`: добавлена зависимость `esp_app_format`.
-- **Релизный конвейер (`.github/workflows/release.yml`):**
-  - исправлено создание `SHA256SUMS.txt` (ранее `cd release && sha256sum * > SHA256SUMS.txt` создавал файл внутри `release/release`);
-  - сборка, `idf.py size`, `esptool merge_bin`, `esptool image_info`, проверка размера приложения против слота `0x3f0000`, формирование `USB_RECOVERY.zip`, `FLASH_RU.md`, `RELEASE_NOTES_RU.md`, `IDF_SIZE.txt` и архива исходников выполняются в одном шаге внутри `espressif/idf:v5.3.2`;
-  - `esptool image_info` вызывается только для загрузочных образов (`full.bin`, `app.bin`, `bootloader.bin`); `partition-table.bin` — таблица разделов, не ESP-образ;
-  - `ota_data_initial.bin` публикуется в каждом выпуске, так как `partitions.csv` содержит разделы `factory`, `ota_1` и `data, ota` (otadata).
-- **CI (`.github/workflows/ci.yml`):** добавлена задача `firmware-build` (сборка ESP32-S3, `idf.py size`, `esptool image_info`).
-- **OTA:** `AGENTS.md` §6 обновлён — каждый релиз (включая `dev`/`rc`) содержит `ota_data_initial.bin`; `partitions.csv` меняется только для обеспечения OTA.
-- **Документация:** `README.md`, `RELEASE_NOTES.md`, `docs/PROJECT_HANDOFF.md` приведены к версии `v3.0.0-dev.3` и фактическому статусу.
+## Что изменено относительно `v3.0.0-dev.3`
+- **Конфигурация и авторизация (PR #23, merge `d0a5a7e`):**
+  - `components/deye_hal/nvs_config_store.{hpp,cpp}`: `NvsConfigStore` — реализация
+    `deye_config::IConfigStore` поверх ESP-IDF NVS (пространство `deye_config`),
+    без паролей по умолчанию и без данных владельца в коде.
+  - `components/deye_web/web_server.{hpp,cpp}`: авторизация и сохранение настроек
+    через NVS; заглушка проверки пароля убрана.
+  - `main/main.cpp`: инициализация `NvsConfigStore` при старте; передача хранилища
+    в `WebServer::start()`.
+  - `tests/host/test_config.cpp`: добавлены хост-тесты конфигурации.
+- **TCP-транспорт (PR #24, merge `491f4f9`):**
+  - `components/deye_core/transport/isocket.hpp`, `ibyte_stream.hpp`: интерфейсы
+    `ISocket` и `IByteStream`, устраняющие циклическую зависимость `deye_core` ↔ `deye_hal`.
+  - `components/deye_core/transport/tcp_transport.{hpp,cpp}`: `TCPTransport` —
+    реализация `Transport` и `IByteStream` в чистом C++17; подключается к
+    `SolarmanV5Link::set_stream()` для записи кадров.
+  - `components/deye_hal/network/tcp_socket.{hpp,cpp}`: `TcpSocket` — реализация
+    `ISocket` поверх lwIP (`lwip/sockets.h`, `lwip/netdb.h`, `lwip/inet.h`):
+    разрешение IPv4 (`ip4addr_aton` / `lwip_getaddrinfo`), non-blocking connect
+    с таймаутом через `select`, `SO_RCVTIMEO`, `lwip_send` / `lwip_recv`.
+  - `main/main.cpp`: создаются `NvsConfigStore`, `TcpSocket` и `TCPTransport`;
+    при успешном `connect()` transport передаётся в `link.set_stream()`.
+    Адрес логгера по умолчанию пустой (`transport_cfg.host = ""`, порт `8899`,
+    таймаут `5000` мс) — соединение с инвертором без настройки адреса не инициируется.
+  - `tests/host/test_tcp_transport.cpp`: добавлены хост-тесты TCP-транспорта.
+- **Исправления сборки ESP-IDF 5.3.2 в PR #24:** удалён недоступный
+  `lwip/fcntl.h`, убрана явная зависимость `esp_log` из `deye_hal` REQUIRES,
+  устранено затенение `::sockaddr_in` объявлением внутри `namespace deye_hal`
+  (IPv4 передаётся как `uint32_t` в network byte order, типы lwIP квалифицированы `::`).
+- **Документация (PR #25, merge `717cfa3`):** `docs/PROJECT_HANDOFF.md` приведён
+  к статусу `main`; `README.md` и `RELEASE_NOTES.md` обновлены для `v3.0.0-dev.4`;
+  сгенерируемые workflow `FLASH_RU.md` и `RELEASE_NOTES_RU.md` приведены к NVS-авторизации.
 
 ## Матрица проверено / не проверено
 
 | Проверка | Статус | Вывод команды |
 |----------|--------|---------------|
-| Сборка host-тестов | проверено | `cmake --build build/host -j4` — 13/13 passed, 0 failed |
-| Host-тесты (ctest, ASan/UBSan) | проверено | `ctest --test-dir build/host --output-on-failure` — 13/13 tests passed, 107/107 GTest cases passed |
-| CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — все 4 проверки passed |
+| Хост-тесты (15/15 наборов, 124/124 cases, ASan/UBSan) | проверено | `ctest --test-dir build/host --output-on-failure` в `ci.yml` / `release.yml` |
+| CI проверки (`run_all.py`) | проверено | `python3 tools/ci/run_all.py` — 4/4 passed |
 | Rakes selftest | проверено | `python3 tools/ci/check_rakes.py --selftest` — 22/22 caught bad fixtures |
-| Сборка ESP-IDF 5.3.2 (чистый каталог, Docker) | проверено локально | `idf.py build` + `idf.py size` — `EXIT=0`, `deye_hub_v3.bin` 0x94340 (606 928 байт), слот 0x3f0000, 85% free |
-| `esptool image_info` (bootloader, app, full.bin) | проверено локально | `Checksum: valid`, `Validation Hash: valid` для загрузочных образов |
-| `ota_data_initial.bin` | проверено локально | сгенерирован ESP-IDF (8192 байт) из `partitions.csv` |
-| GitHub Actions `ci.yml` / `release.yml` | **не проверено** | запустится после push ветки/тега в GitHub |
-| Публикация релиза `v3.0.0-dev.3` | **не выполнена** | ожидает приёмки PR владельцем и пуша тега |
+| Сборка ESP-IDF 5.3.2 (ci.yml) | проверено | `firmware-build` — success на коммите `717cfa3` |
+| `esptool image_info` (bootloader, app, full.bin) | в workflow `release.yml` | выполняется при сборке релиза |
+| `ota_data_initial.bin` | в workflow `release.yml` | генерируется ESP-IDF из `partitions.csv` |
+| Публикация релиза `v3.0.0-dev.4` | в workflow `release.yml` | запускается из тега / `workflow_dispatch` |
 | Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3) | **не проверено** | владелец прошивает через Flash Download Tool |
+| Реальное TCP-соединение с LSW5 и обмен Solarman V5 | **не проверено** | адрес логгера не задан, нет доступа к плате |
 | OTA на устройстве | **не проверено** | нет доступа к плате |
 
 ## Что должен проверить владелец
-1. Принять PR с зелёным CI.
-2. После публикации релиза `v3.0.0-dev.3` скачать `deye-hub-v3-v3.0.0-dev.3-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
-3. Прошить плату ESP32-S3 по инструкции `FLASH_RU.md` через Flash Download Tool по USB.
-4. Открыть веб-интерфейс на порту 8765, задать пароль при первом входе.
+1. Скачать `deye-hub-v3-v3.0.0-dev.4-full.bin` и сверить SHA-256 по `SHA256SUMS.txt`.
+2. Прошить плату ESP32-S3 по инструкции `FLASH_RU.md` через Flash Download Tool по USB.
+3. Открыть веб-интерфейс на порту 8765, задать пароль при первом входе;
+   убедиться, что после перезагрузки пароль сохраняется в NVS.
+4. Указать IP-адрес логгера LSW5 в настройках и проверить чтение регистров.
 5. Зафиксировать приёмку на железе.
 
 ## Известные ограничения
-- Физическое железо и OTA на устройстве не проверяются без доступа к плате.
+- Физическое железо, реальное соединение с LSW5 и OTA на устройстве не проверяются
+  без доступа к плате.
 - Запись в инвертор, MQTT, Home Assistant, BLE, RS485 и история на плате не реализованы.
-- Авторизация — заглушка: пароль не проверяется и хранится только в оперативной памяти; подключение NVS ещё не выполнено.
-- `TransportFactory` возвращает `nullptr`; опрос реального инвертора и наполнение `Store` не подключены.
+- `TransportFactory` остаётся заглушкой; `RegisterScanner` пока не подключён
+  к ручной команде в `deye_web`.
+- CRC в structural-кодеке `SolarmanV5Link` — заглушка; код не готов к обмену
+  с живым инвертором без проверки на железе.
