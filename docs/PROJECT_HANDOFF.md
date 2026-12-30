@@ -159,7 +159,12 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 - `TransportFactory` is a placeholder returning `nullptr`.
 - `cancel_all_requests()` marks requests cancelled with timestamp `0` because the core has no clock source;
   HAL should supply a timestamp if cancellation latency is needed.
-- No hardware validation has been performed; no flash, no Modbus writes, no MQTT/BLE/RS485 code
+- Hardware boot validation performed by owner on `v3.0.0-dev.5` (ESP32-S3 SuperMini,
+  `DIO`/40 MHz/4 MB, `full.bin` at `0x0` via `esptool --erase-all`): stable at
+  `I (29496) deye_hub_v3: alive ticks=30 pending=0 store_size=0 link_state=0`,
+  no `assert failed` / `Rebooting...` (boot-loop fix confirmed).
+- Full hardware validation (live LSW5 TCP link, Solarman V5 exchange with inverter, OTA)
+  has not been performed; no flash, no Modbus writes, no MQTT/BLE/RS485 code
   on the current board.
 - Historical: ESP-IDF build failed on `65bf23d`; fixed in PR #18/#21, and `firmware-build`
   in GitHub Actions now passes on `main` (see PR #24 checks).
@@ -170,8 +175,9 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 - Wi-Fi is not initialized in `main/main.cpp`; the HTTP server on port 8765 cannot be
   reached over Wi-Fi until Wi-Fi bring-up is implemented (не проверено на железе).
 - Hardware test of `v3.0.0-dev.4` showed a boot loop caused by uninitialized lwIP
-  (`assert failed: tcpip_send_msg_wait_sem ... (Invalid mbox)`); fixed on `fix/lwip-netif-init`
-  via `esp_netif_init()` + empty-host guard in `TcpSocket::connect()`. Fix не проверен на плате.
+  (`assert failed: tcpip_send_msg_wait_sem ... (Invalid mbox)`); fixed in PR #28
+  via `esp_netif_init()` + empty-host guard in `TcpSocket::connect()`.
+  Boot-loop fix hardware-confirmed by owner on `v3.0.0-dev.5` (`alive ticks=30` at 29496 ms).
 - `tools/ci/check_secrets.py` skips `tools/ci/selftest.py` because the self-test embeds synthetic
   secret-like literals; CI checks accept an optional root path argument for self-testing.
 
@@ -229,6 +235,15 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-30** — Owner flashed `v3.0.0-dev.5` (`deye-hub-v3-v3.0.0-dev.5-full.bin`
+  at `0x0`, `esptool --erase-all`, `DIO`/40 MHz/4 MB, `COM7`) and provided serial log
+  (115200): `I (29496) deye_hub_v3: alive ticks=30 pending=0 store_size=0 link_state=0`.
+  No `assert failed` and no `Rebooting...` → boot-loop fix (`esp_netif_init()` +
+  empty-host guard) **проверен на железе**. `link_state=0` / `store_size=0` ожидаемы:
+  адрес логгера LSW5 не задан (`transport_cfg.host = ""`), CRC в `SolarmanV5Link` — заглушка.
+  Wi-Fi, веб-интерфейс, обмен с инвертором и OTA на плате **не проверены**.
+  Ждём слов владельца «приёмка этапа N пройдена» перед следующим этапом (AGENTS.md §7).
 
 - **2026-12-30** — Hardware boot log of `v3.0.0-dev.4` (provided by owner, ESP32-S3,
   `DIO`/40 MHz/4 MB, `factory` at `0x20000`) showed repeatable crash right after
