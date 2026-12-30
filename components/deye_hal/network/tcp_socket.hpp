@@ -25,7 +25,8 @@ private:
     bool connected_ = false;
 
     void close_socket();
-    bool resolve_host(const char* host, struct sockaddr_in& addr) const;
+    // IPv4 address in network byte order (matches in_addr::s_addr).
+    bool resolve_host(const char* host, uint32_t& ipv4_net_order) const;
 };
 
 } // namespace deye_hal

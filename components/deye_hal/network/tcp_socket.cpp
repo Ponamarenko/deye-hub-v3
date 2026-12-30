@@ -4,6 +4,7 @@
 
 #include "esp_log.h"
 #include "lwip/err.h"
+#include "lwip/inet.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 
@@ -26,12 +27,16 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
     }
     disconnect();
 
-    struct sockaddr_in addr = {};
-    if (!resolve_host(host, addr)) {
+    uint32_t ipv4 = 0;
+    if (!resolve_host(host, ipv4)) {
         ESP_LOGE(kTag, "connect: cannot resolve host=%s port=%u", host, port);
         return false;
     }
+
+    struct ::sockaddr_in addr = {};
+    addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = ipv4;
 
     sockfd_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (sockfd_ < 0) {
@@ -43,7 +48,7 @@ bool TcpSocket::connect(const char* host, uint16_t port, uint32_t timeout_ms) {
     int flags = fcntl(sockfd_, F_GETFL, 0);
     fcntl(sockfd_, F_SETFL, flags | O_NONBLOCK);
 
-    int rc = lwip_connect(sockfd_, reinterpret_cast<struct sockaddr*>(&addr),
+    int rc = lwip_connect(sockfd_, reinterpret_cast<struct ::sockaddr*>(&addr),
                           sizeof(addr));
     if (rc < 0 && errno != EINPROGRESS) {
         ESP_LOGE(kTag, "connect: connect() failed errno=%d", errno);
@@ -145,23 +150,25 @@ void TcpSocket::close_socket() {
     }
 }
 
-bool TcpSocket::resolve_host(const char* host, struct sockaddr_in& addr) const {
-    addr.sin_family = AF_INET;
+bool TcpSocket::resolve_host(const char* host, uint32_t& ipv4_net_order) const {
     // Try numeric IP first.
-    if (inet_aton(host, &addr.sin_addr)) {
+    ip4_addr_t parsed = {};
+    if (ip4addr_aton(host, &parsed)) {
+        ipv4_net_order = parsed.addr;
         return true;
     }
     // DNS resolution via lwIP getaddrinfo.
-    struct addrinfo hints = {};
+    struct ::addrinfo hints = {};
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    struct addrinfo* res = nullptr;
+    struct ::addrinfo* res = nullptr;
     int rc = lwip_getaddrinfo(host, nullptr, &hints, &res);
     if (rc != 0 || !res) {
         ESP_LOGE(kTag, "getaddrinfo(%s) failed: %d", host, rc);
         return false;
     }
-    addr = *reinterpret_cast<struct sockaddr_in*>(res->ai_addr);
+    auto* sin = reinterpret_cast<struct ::sockaddr_in*>(res->ai_addr);
+    ipv4_net_order = sin->sin_addr.s_addr;
     lwip_freeaddrinfo(res);
     return true;
 }
