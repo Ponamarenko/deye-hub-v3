@@ -25,7 +25,8 @@
 | `esptool image_info` (bootloader, app, full.bin) | проверено | `Checksum: valid`, `Validation Hash: valid` для всех трёх образов в workflow `release.yml` |
 | `ota_data_initial.bin` | проверено | сгенерирован ESP-IDF из `partitions.csv`, 8192 байт |
 | Публикация релиза `v3.0.0-dev.5` | проверено | https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.5 (pre-release, 11 ассетов); `sha256sum -c SHA256SUMS.txt` — 10/10 files OK |
-| Устранение перезапуска на железе | проверено | владелец прошил `v3.0.0-dev.5`, лог: `I (29496) deye_hub_v3: alive ticks=30 pending=0 store_size=0 link_state=0`, без `assert failed` и `Rebooting...` |
+| Устранение аварии `Invalid mbox` на железе | проверено | владелец прошил `v3.0.0-dev.5`, лог: `I (29496) deye_hub_v3: alive ticks=30 pending=0 store_size=0 link_state=0`, без `assert failed` |
+| Повторный перезапуск после ~240 с на железе | **не диагностирован** | в расширенном логе `alive ticks=240` (239497 ms) → новая загрузка `esp_image` (278 ms); причина по фрагменту не видна, запрошен полный лог с `rst:0x...` |
 | Физическое железо (Deye SUN-12K-SG02LP1-EU-AM3): Wi-Fi, веб, обмен с инвертором, OTA | **не проверено** | проверен только запуск и цикл `alive`; адрес логгера не задан, Wi-Fi не включён |
 | Реальное TCP-соединение с LSW5 и обмен Solarman V5 | **не проверено** | адрес логгера не задан, CRC в кодеке — заглушка |
 | OTA на устройстве | **не проверено** | нет доступа к плате |
