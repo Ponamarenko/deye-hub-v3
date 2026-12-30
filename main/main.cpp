@@ -15,7 +15,7 @@
 #include "link/transport_budget.hpp"
 #include "config.hpp"
 #include "transport/tcp_transport.hpp"
-#include "hal/nvs_config_store.hpp"
+#include "nvs_config_store.hpp"
 #include "network/tcp_socket.hpp"
 #include "web_server.hpp"
 
