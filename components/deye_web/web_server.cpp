@@ -153,17 +153,36 @@ std::string escape_json(const std::string& s) {
 }
 
 // Read request body into a std::string (bounded by max_len).
+// ESP-IDF httpd_req_recv may return timeout before all data arrives,
+// so we read up to Content-Length bytes with retries on empty reads.
 bool read_body(httpd_req_t* req, std::string& out, size_t max_len) {
+    // Try to honour Content-Length so we don't stop at the first empty read.
+    int content_len = httpd_req_get_hdr_value_len(req, "Content-Length");
+    if (content_len > 0 && static_cast<size_t>(content_len) < max_len) {
+        max_len = static_cast<size_t>(content_len);
+    }
+
     char buf[256];
     size_t received = 0;
+    int empty_reads = 0;
     while (received < max_len) {
         size_t to_read = std::min(sizeof(buf), max_len - received);
         int recv_len = httpd_req_recv(req, buf, to_read);
-        if (recv_len <= 0) {
+        if (recv_len > 0) {
+            out.append(buf, static_cast<size_t>(recv_len));
+            received += static_cast<size_t>(recv_len);
+            empty_reads = 0;
+        } else if (recv_len == 0) {
+            // Connection closed by peer.
             break;
+        } else {
+            // Error or timeout: retry a few times before giving up.
+            empty_reads++;
+            if (empty_reads > 20) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
-        out.append(buf, static_cast<size_t>(recv_len));
-        received += static_cast<size_t>(recv_len);
     }
     return true;
 }
