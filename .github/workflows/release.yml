@@ -93,13 +93,26 @@ jobs:
           echo "=== idf.py size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
 
-          # App slot from partitions.csv: factory at 0x20000, size 0x1e0000.
-          APP_SLOT_SIZE=0x1e0000
+          # App slot size from partitions.csv: factory offset+size.
+          APP_OFFSET="0x20000"
+          APP_SLOT_SIZE=$(python3 -c "
+import csv
+with open('partitions.csv') as f:
+    for line in f:
+        line=line.strip()
+        if not line or line.startswith('#'): continue
+        p=[x.strip() for x in line.split(',')]
+        if len(p)>=5 and p[0]=='factory':
+            print(int(p[4],16)); break
+    else:
+        print('0x1e0000')
+")
           APP_IMAGE="build/deye_hub_v3.bin"
           APP_SIZE=$(stat -c %s "$APP_IMAGE")
           echo "app image size: $APP_SIZE bytes (0x$(printf "%x" "$APP_SIZE") hex)"
-          if [ "$APP_SIZE" -gt "$((APP_SLOT_SIZE))" ]; then
-            echo "ERROR: app image ($APP_SIZE) exceeds factory slot ($((APP_SLOT_SIZE)) bytes)"
+          echo "factory slot size: $APP_SLOT_SIZE bytes"
+          if [ "$APP_SIZE" -gt "$APP_SLOT_SIZE" ]; then
+            echo "ERROR: app image ($APP_SIZE) exceeds factory slot ($APP_SLOT_SIZE bytes)"
             exit 1
           fi
           echo "App fits in factory slot: $((APP_SLOT_SIZE - APP_SIZE)) bytes free"
@@ -108,8 +121,9 @@ jobs:
           cp build/partition_table/partition-table.bin release/partition-table.bin
           cp build/ota_data_initial.bin release/ota_data_initial.bin
           # Full merged image at 0x0: bootloader + partition-table + app.
+          # Flash size from sdkconfig.defaults: 16 MB for N16R8.
           python -m esptool --chip esp32s3 merge_bin -o "release/deye-hub-v3-${VERSION}-full.bin" \
-            --flash_mode dio --flash_freq 40m --flash_size 4MB \
+            --flash_mode dio --flash_freq 40m --flash_size 16MB \
             0x0 build/bootloader/bootloader.bin \
             0x8000 build/partition_table/partition-table.bin \
             0xf000 build/ota_data_initial.bin \
@@ -118,6 +132,42 @@ jobs:
           for f in "release/deye-hub-v3-${VERSION}-full.bin" release/app.bin release/bootloader.bin; do
             python -m esptool --chip esp32s3 image_info "$f"
           done
+
+          # --- Check flash size in full.bin header (byte 3, high nibble) ---
+          # Espressif boot image header: byte 3 bits 7-4 = flash size code
+          # (0x1=2MB, 0x2=4MB, 0x4=16MB, etc.). sdkconfig says 16MB → code 4.
+          FLASH_SIZE_CODE=$(python3 -c "
+data=open('release/deye-hub-v3-${VERSION}-full.bin','rb').read()
+print((data[3] >> 4) & 0xF)
+")
+          echo "flash size code in header: $FLASH_SIZE_CODE (4=16MB)"
+          if [ "$FLASH_SIZE_CODE" -ne 4 ]; then
+            echo "ERROR: full.bin flash size code $FLASH_SIZE_CODE != 4 (expected 16 MB from sdkconfig)"
+            exit 1
+          fi
+
+          # --- Check all partitions fit within 16 MB flash ---
+          FLASH_SIZE_BYTES=$((16 * 1024 * 1024))
+          python3 -c "
+import csv
+flash = $FLASH_SIZE_BYTES
+bad = []
+with open('partitions.csv') as f:
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith('#'): continue
+        p = [x.strip() for x in line.split(',')]
+        if len(p) < 5: continue
+        name, off, size = p[0], int(p[3],16), int(p[4],16)
+        if off + size > flash:
+            bad.append(f'{name}: 0x{off:X}+0x{size:X} > 0x{flash:X}')
+if bad:
+    print('ERROR: partitions exceed flash size:')
+    for b in bad:
+        print('  ', b)
+    raise SystemExit(1)
+print('All partitions fit within 16 MB flash.')
+"
         '
 
         # USB_RECOVERY.zip на хосте: файлы из release/ уже смонтированы из Docker.
