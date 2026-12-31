@@ -87,6 +87,7 @@ jobs:
       run: |
         docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
+          apt-get update && apt-get install -y zip >/dev/null 2>&1
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
@@ -232,6 +233,8 @@ jobs:
         lines.append("")
         lines.append("| Файл | SHA-256 |")
         lines.append("|---|---|")
+        (ROOT / "release").mkdir(exist_ok=True)
+        (ROOT / "release" / "FLASH_RU.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         PYEOF
         # Checksums appended after assets are uploaded (in create-release job).
         echo "FLASH_RU.md header generated."
