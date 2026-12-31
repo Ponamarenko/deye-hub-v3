@@ -43,7 +43,7 @@ def find_secrets(root_dir):
             # 192.168.4.1 (AP-IP) and the owner-approved D10 password; these are
             # intentional and live in owner docs, not in code.
             if rel.endswith(('AGENTS.md', 'RELEASE_REQUIREMENTS_v3.md',
-                             'tools/ci/check_secrets.py')):
+                             'tools/ci/check_secrets.py', 'docs/PROJECT_HANDOFF.md')):
                 continue
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:

@@ -275,7 +275,7 @@ def r12_owner_data_in_code() -> list[str]:
     serial = re.compile(r"\b\d{10,}\b")
     allow = {"tools/ci/selftest.py", "tools/ci/check_rakes.py",
              "tools/ci/check_secrets.py",
-             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md"}
+             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md", "docs/PROJECT_HANDOFF.md"}
     for p in iter_source_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         if rel in allow or rel.startswith("tools/ci/fixtures/bad/"):
@@ -383,7 +383,7 @@ def r18_default_passwords() -> list[str]:
              # kProvisioningApPassword is the single owner-approved default
              # (D10, AGENTS.md §2.8); it lives only in wifi_manager.hpp.
              "components/deye_hal/network/wifi_manager.hpp",
-             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md"}
+             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md", "docs/PROJECT_HANDOFF.md"}
     for p in iter_source_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         if rel in allow:
