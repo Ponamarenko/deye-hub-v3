@@ -2,9 +2,10 @@
 
 ## Current Status
 
-**Branch:** `fix/ap-setup-only` (PR в `main`); `v3.0.0-dev.6` опубликован как pre-release.
-**Version:** `v3.0.0-dev.7` (только в `version.txt`; релиз публикуется workflow `release.yml`).
-**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.7: открытая AP только для первичной настройки, затем STA-only).
+**Branch:** `main`; `v3.0.0-dev.8` опубликован как pre-release.
+**Version:** `v3.0.0-dev.8` (в `version.txt`; релиз собран workflow `release.yml` из тега).
+**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.8: открытая AP только для первичной настройки, затем STA-only).
+**Целевая плата:** ESP32-S3 N16R8 Super Mini (16 МБ флеш, 8 МБ Octal PSRAM, профиль `n16r8`).
 
 ## Test Results
 
@@ -237,6 +238,15 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-31** — Выпущен `v3.0.0-dev.8` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #52957075788, success).
+  * `sdkconfig.defaults`: 16 МБ флеш (`FLASHSIZE_16MB`), DIO 40 МГц, 8 МБ Octal PSRAM (`SPIRAM_MODE_OCT`, `SPIRAM_SPEED_40M`, `SPIRAM_IGNORE_NOTFOUND=y`).
+  * `partitions.csv`: factory + ota_1 по 3 МБ (0x20000 / 0x320000), coredump 256 КБ, storage ~10 МБ (0x660000).
+  * `version.txt`: `v3.0.0-dev.8`.
+  * `docs/decisions.md`: добавлен раздел 10 с параметрами платы N16R8 и схемой разделов.
+  * `AGENTS.md`, `docs/ROADMAP_v3_features.md`: обновлены под N16R8 (плата одна, откат на предыдущий образ v3, не реализуется RS485/BLE в 3.0.0, история через PSRAM после M3).
+  * Релиз содержит ровно 6 ассетов: `full.bin` (1 225 856 Б), `bootloader.bin`, `partition-table.bin`, `USB_RECOVERY.zip`, `src.tar.gz`, `FLASH_RU.md`.
+  * Образы не проверены на железе (защита 1 — только CI + `image_info`).
 
 - **2026-12-31** — D10/D11 реализовано, ветка `fix/d10-setup-wpa2`, CI зелёное (4/4 + selftest 22/22).
   * `components/deye_hal/network/wifi_manager.{cpp,hpp}`: WPA2-PSK AP, `kProvisioningApPassword="12345678"` (единственный одобренный пароль, D10), новые состояния `EmergencyAP`, `APGraceAfterOnline`, `save_sta_credentials()`.

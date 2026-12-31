@@ -156,17 +156,22 @@ std::string escape_json(const std::string& s) {
 // ESP-IDF httpd_req_recv may return timeout before all data arrives,
 // so we read up to Content-Length bytes with retries on empty reads.
 bool read_body(httpd_req_t* req, std::string& out, size_t max_len) {
-    // Try to honour Content-Length so we don't stop at the first empty read.
-    int content_len = httpd_req_get_hdr_value_len(req, "Content-Length");
-    if (content_len > 0 && static_cast<size_t>(content_len) < max_len) {
-        max_len = static_cast<size_t>(content_len);
+    out.clear();
+    // Use the request's content_len field (parsed by httpd), not the
+    // string length of the Content-Length header.
+    size_t content_len = req->content_len;
+    if (content_len == 0) {
+        return true; // no body
+    }
+    if (content_len > max_len) {
+        content_len = max_len; // truncate oversized body: caller sees incomplete
     }
 
     char buf[256];
     size_t received = 0;
     int empty_reads = 0;
-    while (received < max_len) {
-        size_t to_read = std::min(sizeof(buf), max_len - received);
+    while (received < content_len) {
+        size_t to_read = std::min(sizeof(buf), content_len - received);
         int recv_len = httpd_req_recv(req, buf, to_read);
         if (recv_len > 0) {
             out.append(buf, static_cast<size_t>(recv_len));
@@ -178,7 +183,7 @@ bool read_body(httpd_req_t* req, std::string& out, size_t max_len) {
         } else {
             // Error or timeout: retry a few times before giving up.
             empty_reads++;
-            if (empty_reads > 20) {
+            if (empty_reads > 50) {
                 break;
             }
             vTaskDelay(pdMS_TO_TICKS(10));
