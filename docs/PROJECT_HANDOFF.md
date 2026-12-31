@@ -239,6 +239,14 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
+- **2026-12-31** — Опубликован `v3.0.0-dev.17` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #52984471337, success; коммит `94bb411`, тег `v3.0.0-dev.17`).
+  * `.github/workflows/release.yml`: YAML починен (встроенные multi-line Python-скрипты вынесены в `tools/ci/validate_full_bin.py`), `merge_bin` с `--flash_size 16MB` (было 4MB), размер слота читается из `partitions.csv`, добавлена проверка кода размера флеш в заголовке `full.bin` (должен быть 4 = 16 МБ), `FLASH_RU.md` генерируется с 16 МБ.
+  * `tools/ci/validate_full_bin.py`: новый скрипт валидации образа (D11.8.2, D11.8.3).
+  * `components/deye_web/web_server.cpp`: `read_body()` использует `req->content_len` с повторами при таймауте (исправлена неполная чтение тела POST).
+  * Релиз содержит ровно 6 ассетов: `deye-hub-v3-v3.0.0-dev.17-full.bin`, `bootloader.bin`, `partition-table.bin`, `USB_RECOVERY.zip`, `deye-hub-v3-v3.0.0-dev.17-src.tar.gz`, `FLASH_RU.md`.
+  * Wi-Fi: AP `DeyeHub-XXXX` (последние 4 символа MAC, WPA2, пароль `12345678`), `/api/wifi/station` и `/api/wifi/ap` открыты без авторизации до установки пароля портала.
+  * Образы не проверены на железе (защита 1 — только CI + `image_info`).
+
 - **2026-12-31** — Выпущен `v3.0.0-dev.8` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #52957075788, success).
   * `sdkconfig.defaults`: 16 МБ флеш (`FLASHSIZE_16MB`), DIO 40 МГц, 8 МБ Octal PSRAM (`SPIRAM_MODE_OCT`, `SPIRAM_SPEED_40M`, `SPIRAM_IGNORE_NOTFOUND=y`).
   * `partitions.csv`: factory + ota_1 по 3 МБ (0x20000 / 0x320000), coredump 256 КБ, storage ~10 МБ (0x660000).
