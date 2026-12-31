@@ -183,8 +183,7 @@ extern "C" void app_main(void) {
             if (!boot_pressed) {
                 boot_pressed = true;
                 boot_press_start_ms = now_ms;
-            } else if (!transport_connected &&
-                       now_ms - boot_press_start_ms >= kBootHoldMs) {
+            } else if (now_ms - boot_press_start_ms >= kBootHoldMs) {
                 ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
                          (unsigned int)kBootHoldMs);
                 wifi_manager.reset_settings();
@@ -219,6 +218,10 @@ extern "C" void app_main(void) {
             ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu wifi=%d",
                      ticks, scheduler.get_pending_requests_count(), store.size(),
                      static_cast<int>(wifi_manager.state()));
+            if (wifi_manager.state() == deye_hal::WiFiManager::State::AP) {
+                ESP_LOGI(kTag, "setup AP: SSID=%s (open, no password), web port 8765",
+                         wifi_manager.ap_ssid());
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(kTickMs));
     }

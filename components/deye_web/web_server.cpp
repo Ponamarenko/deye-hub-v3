@@ -471,7 +471,7 @@ esp_err_t on_api_ping(httpd_req_t* req) {
 
 // -------- Wi-Fi API --------
 
-// GET /api/wifi/status — current Wi-Fi state, AP credentials, STA IP.
+// GET /api/wifi/status — current Wi-Fi state, setup AP SSID (open), STA IP.
 // Requires valid session.
 esp_err_t on_api_wifi_status(httpd_req_t* req) {
     if (!password_configured()) {
@@ -550,8 +550,8 @@ esp_err_t on_api_wifi_station(httpd_req_t* req) {
     return send_json(req, "{\"ok\":true}");
 }
 
-// GET /api/wifi/ap — return AP credentials (SSID + password).
-// Requires valid session. Password is returned only for AP (owner needs it to connect).
+// GET /api/wifi/ap — return setup AP SSID (open, ap_password is always empty).
+// Requires valid session.
 esp_err_t on_api_wifi_ap(httpd_req_t* req) {
     if (!password_configured()) {
         return send_error(req, 403, "password not set");

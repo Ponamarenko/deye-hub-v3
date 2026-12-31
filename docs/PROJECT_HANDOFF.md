@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.6` на ветке `feat/wifi-setup` (commit `5be9628`, PR открыт).
-**Version:** `v3.0.0-dev.6` (только в `version.txt`; владелец запускает релиз через `release.yml`).
-**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.6).
+**Branch:** `fix/ap-setup-only` (PR в `main`); `v3.0.0-dev.6` опубликован как pre-release.
+**Version:** `v3.0.0-dev.7` (только в `version.txt`; релиз публикуется workflow `release.yml`).
+**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.7: открытая AP только для первичной настройки, затем STA-only).
 
 ## Test Results
 
@@ -237,6 +237,36 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2026-12-31** — `v3.0.0-dev.7`, ветка `fix/ap-setup-only`: открытая точка доступа только для
+  первичной настройки и отключение AP после подключения к домашней сети.
+  * Владелец запросил пароль `123456` для точки доступа. Требование невозможно, потому что
+    `AGENTS.md` §2.8 и проверка R18 запрещают пароли по умолчанию. Владелец выбрал
+    открытую точку без пароля (решение через карточку в чате).
+  * `components/deye_hal/network/wifi_manager.{cpp,hpp}`: `WIFI_AUTH_OPEN` (пароль AP не
+    генерируется и не хранится; legacy NVS-ключ `wifi.ap_password` удаляется при сбросе);
+    `start_ap()` и `connect_sta()` вызывают `esp_wifi_stop()` перед сменой режима,
+    `connect_sta()` включаёт только `WIFI_MODE_STA` и очищает `ap_ssid_`, AP не
+    восстанавливается при потере домашней сети; `stop()` больше не вызывает
+    `esp_wifi_deinit()`, чтобы BOOT-сброс мог снова поднять AP.
+  * `main/main.cpp`: в `alive` каждые ~30 с при активной AP печатаются SSID и порт 8765;
+    удержание BOOT 5 с не зависит от состояния TCP-транспорта.
+  * `components/deye_web/web_server.cpp`: комментарии API (`ap_password` всегда пусто).
+  * Проверено: `python3 tools/ci/run_all.py` — 4/4 passed; `check_rakes.py --selftest` —
+    22/22 caught bad fixtures; `cmake` + `ctest --test-dir build/host --output-on-failure` —
+    16/16 suites passed (ASan/UBSan); Docker `espressif/idf:v5.3.2` `idf.py set-target esp32s3`,
+    `idf.py build` → `EXIT=0`, `deye_hub_v3.bin` = `0x108b20` (1 084 592 B), factory
+    `0x1e0000`, `0xd74e0` (45%) free; `idf.py size` → total image 1 084 084 B,
+    IRAM 16 383/16 384 B; `esptool image_info` → Checksum valid, Validation Hash valid
+    (`ccc929d6145497acff8dc0f5d2c2f621ac936b3a9619a8f246fae8df3a117e06`).
+  * **Не проверено на железе**: первичная настройка через открытую AP и отключение AP
+    после подключения к домашней сети. Не диагностирован перезапуск ~240 с на
+    `v3.0.0-dev.5` (нужен полный лог с `rst:0x...`).
+
+- **2026-12-31** — Опубликован pre-release `v3.0.0-dev.6` через `release.yml`
+  (`workflow_dispatch`, 3/3 jobs success), 11 артефактов,
+  `deye-hub-v3-v3.0.0-dev.6-full.bin` (1 215 664 B). Владелец прошил full.bin на COM5
+  (`Hash of data verified`), подтвердил подъём AP `DeyeHub-XXXX` и DHCP-сервера.
 
 - **2026-12-30** — Wi-Fi и первоначальная настройка (v3.0.0-dev.6, ветка `feat/wifi-setup`, коммит `5be9628`):
   * `components/deye_web/session.{cpp,hpp}` — SessionManager: случайные токены (esp_random, 32 байта → 64 hex), TTL, валидация, инвалидация, потокобезопасность (FreeRTOS мьютекс).
