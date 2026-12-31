@@ -67,6 +67,9 @@ function showSection(name) {
     document.getElementById('section-' + name).classList.add('active');
     document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
     document.querySelector('[data-section="' + name + '"]').classList.add('active');
+    if (name === 'network') {
+        loadNetworkStatus();
+    }
 }
 
 document.querySelectorAll('.nav-item').forEach(btn => {
@@ -282,7 +285,32 @@ document.getElementById('btn-profile-eval').addEventListener('click', () => {
 
 // --- Network ---
 
-document.getElementById('btn-wifi-connect').addEventListener('click', () => {
+async function loadNetworkStatus() {
+    try {
+        const res = await fetch('/api/wifi/status');
+        if (res.ok) {
+            const data = await res.json();
+            const el = document.getElementById('network-info-body');
+            if (el) {
+                el.innerHTML = '';
+                const rows = [
+                    ['Стан Wi-Fi', data.state || '—'],
+                    ['SSID точки доступа', data.ap_ssid || '—'],
+                    ['IP станции', data.sta_ip || '—'],
+                ];
+                for (const [k, v] of rows) {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = '<td>' + k + '</td><td>' + v + '</td>';
+                    el.appendChild(tr);
+                }
+            }
+        }
+    } catch (e) {
+        // ignore
+    }
+}
+
+document.getElementById('btn-wifi-connect').addEventListener('click', async () => {
     const ssid = document.getElementById('wifi-ssid').value;
     const pwd = document.getElementById('wifi-password').value;
     const el = document.getElementById('wifi-status');
@@ -293,22 +321,46 @@ document.getElementById('btn-wifi-connect').addEventListener('click', () => {
     }
     el.textContent = 'Підключення до ' + ssid + '...';
     el.className = 'msg info';
-    setTimeout(() => {
-        el.textContent = 'Підключено до ' + ssid;
-        el.className = 'msg success';
-        loadStatus();
-    }, 1200);
+    try {
+        const res = await fetch('/api/wifi/station', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ssid: ssid, password: pwd })
+        });
+        if (res.ok) {
+            el.textContent = 'Надіслано на плату. Підключення до ' + ssid + '...';
+            el.className = 'msg info';
+            setTimeout(loadNetworkStatus, 3000);
+        } else {
+            el.textContent = 'Помилка сервера: ' + res.status;
+            el.className = 'msg error';
+        }
+    } catch (e) {
+        el.textContent = 'Помилка з\'єднання';
+        el.className = 'msg error';
+    }
 });
 
-document.getElementById('btn-ap-start').addEventListener('click', () => {
+document.getElementById('btn-ap-start').addEventListener('click', async () => {
     const el = document.getElementById('ap-status');
-    el.textContent = 'Аварійна точка доступу увімкнена.';
-    el.className = 'msg success';
+    try {
+        const res = await fetch('/api/wifi/ap', { method: 'GET' });
+        if (res.ok) {
+            el.textContent = 'Точка доступу активна: ' + (await res.json()).ap_ssid;
+            el.className = 'msg info';
+        } else {
+            el.textContent = 'Не вдалося отримати стан AP';
+            el.className = 'msg error';
+        }
+    } catch (e) {
+        el.textContent = 'Помилка з\'єднання';
+        el.className = 'msg error';
+    }
 });
 
 document.getElementById('btn-ap-stop').addEventListener('click', () => {
     const el = document.getElementById('ap-status');
-    el.textContent = 'Аварійна точка доступу вимкнена.';
+    el.textContent = 'AP керується автоматично (гасне після підключення до мережі).';
     el.className = 'msg info';
 });
 

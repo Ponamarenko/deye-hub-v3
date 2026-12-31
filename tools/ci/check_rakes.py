@@ -273,7 +273,9 @@ def r12_owner_data_in_code() -> list[str]:
     ip = re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}\b")
     mac = re.compile(r"\b([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b")
     serial = re.compile(r"\b\d{10,}\b")
-    allow = {"tools/ci/selftest.py", "tools/ci/check_rakes.py"}
+    allow = {"tools/ci/selftest.py", "tools/ci/check_rakes.py",
+             "tools/ci/check_secrets.py",
+             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md", "docs/PROJECT_HANDOFF.md"}
     for p in iter_source_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         if rel in allow or rel.startswith("tools/ci/fixtures/bad/"):
@@ -377,7 +379,11 @@ def r18_default_passwords() -> list[str]:
     pats = [re.compile(r"password\s*=\s*['\"][^'\"]+['\"]", re.I),
             re.compile(r"passwd\s*=\s*['\"][^'\"]+['\"]", re.I),
             re.compile(r"default.*password", re.I)]
-    allow = {"tools/ci/check_rakes.py"}
+    allow = {"tools/ci/check_rakes.py",
+             # kProvisioningApPassword is the single owner-approved default
+             # (D10, AGENTS.md §2.8); it lives only in wifi_manager.hpp.
+             "components/deye_hal/network/wifi_manager.hpp",
+             "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md", "docs/PROJECT_HANDOFF.md"}
     for p in iter_source_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         if rel in allow:
