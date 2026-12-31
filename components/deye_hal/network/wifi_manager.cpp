@@ -94,6 +94,11 @@ bool WiFiManager::start_ap() {
         return true;
     }
 
+    // Generate AP SSID DeyeHub-XXXX from MAC if not already set (D10).
+    if (ap_ssid_.empty()) {
+        ap_ssid_ = generate_ap_ssid();
+    }
+
     ESP_LOGI(kTag, "start_ap: setup AP SSID=%s (WPA2-PSK, setup only)",
              ap_ssid_.c_str());
 
