@@ -522,12 +522,11 @@ esp_err_t on_api_wifi_status(httpd_req_t* req) {
 }
 
 // POST /api/wifi/station — configure home network SSID + password.
-// Requires valid session.
+// Requires valid session only after a portal password has been set.
+// On first use (no password yet), access is open so the owner can configure
+// home Wi-Fi from the captive portal without logging in.
 esp_err_t on_api_wifi_station(httpd_req_t* req) {
-    if (!password_configured()) {
-        return send_error(req, 403, "password not set");
-    }
-    if (!session_valid(req)) {
+    if (password_configured() && !session_valid(req)) {
         return send_error(req, 401, "unauthorized");
     }
     if (!g_wifi_manager) {
@@ -551,12 +550,10 @@ esp_err_t on_api_wifi_station(httpd_req_t* req) {
 }
 
 // GET /api/wifi/ap — return setup AP SSID (open, ap_password is always empty).
-// Requires valid session.
+// Requires valid session only after a portal password has been set.
+// On first use (no password yet), access is open.
 esp_err_t on_api_wifi_ap(httpd_req_t* req) {
-    if (!password_configured()) {
-        return send_error(req, 403, "password not set");
-    }
-    if (!session_valid(req)) {
+    if (password_configured() && !session_valid(req)) {
         return send_error(req, 401, "unauthorized");
     }
     if (!g_wifi_manager) {
