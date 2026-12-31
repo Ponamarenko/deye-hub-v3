@@ -47,9 +47,9 @@ const API = {
     }
 };
 
-// --- Auth ---
+// --- Auth disabled: Wi-Fi setup page is always open without password ---
 
-let isAuthenticated = false;
+let isAuthenticated = true;
 
 function showScreen(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -74,118 +74,6 @@ function showSection(name) {
 
 document.querySelectorAll('.nav-item').forEach(btn => {
     btn.addEventListener('click', () => showSection(btn.dataset.section));
-});
-
-async function handleLogin() {
-    const pwd = document.getElementById('login-password').value;
-    const newPwd = document.getElementById('new-password').value;
-    const confirmPwd = document.getElementById('confirm-password').value;
-    const msgEl = document.getElementById('login-msg');
-    const firstUse = document.getElementById('first-use').style.display !== 'none';
-
-    msgEl.textContent = '';
-    msgEl.className = 'msg';
-
-    if (firstUse) {
-        if (!newPwd || newPwd.length < 4) {
-            msgEl.textContent = 'Пароль має містити принаймні 4 символи';
-            msgEl.className = 'msg error';
-            return;
-        }
-        if (newPwd !== confirmPwd) {
-            msgEl.textContent = 'Паролі не співпадають';
-            msgEl.className = 'msg error';
-            return;
-        }
-        // First use: set password
-        try {
-            const res = await fetch('/api/password/set', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password: newPwd })
-            });
-            if (res.ok) {
-                isAuthenticated = true;
-                document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
-                showScreen('main-ui');
-            } else {
-                msgEl.textContent = 'Не вдалося встановити пароль';
-                msgEl.className = 'msg error';
-            }
-        } catch (e) {
-            msgEl.textContent = 'Помилка з\'єднання';
-            msgEl.className = 'msg error';
-        }
-    } else {
-        if (!pwd) {
-            msgEl.textContent = 'Введіть пароль';
-            msgEl.className = 'msg error';
-            return;
-        }
-        try {
-            const res = await fetch('/api/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ password: pwd })
-            });
-            if (res.ok) {
-                isAuthenticated = true;
-                document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
-                showScreen('main-ui');
-            } else {
-                msgEl.textContent = 'Невірний пароль';
-                msgEl.className = 'msg error';
-            }
-        } catch (e) {
-            msgEl.textContent = 'Помилка з\'єднання';
-            msgEl.className = 'msg error';
-        }
-    }
-}
-
-document.getElementById('login-btn').addEventListener('click', handleLogin);
-document.getElementById('login-password').addEventListener('keypress', (e) => {
-    if (e.key === 'Enter') handleLogin();
-});
-
-// Check for first use on load.
-// If no portal password is set yet, skip login entirely and open the main UI
-// so the owner can configure Wi-Fi immediately (like 1.7.x).
-// Portal password can be set later inside the portal.
-function checkFirstUse() {
-    const hasSession = document.cookie.split(';').some(c => c.trim().startsWith('deye_session='));
-    if (!hasSession) {
-        fetch('/api/auth/status')
-            .then(r => r.json())
-            .then(data => {
-                if (data.password_set === false) {
-                    // No password set yet: go straight to main UI (Wi-Fi setup open)
-                    document.getElementById('login-screen').style.display = 'none';
-                    document.getElementById('main-ui').style.display = 'block';
-                    isAuthenticated = true;
-                    document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
-                } else {
-                    // Password is set: show normal login screen
-                    document.getElementById('login-password').style.display = 'block';
-                    document.getElementById('first-use').style.display = 'none';
-                    document.querySelector('#login-screen label[for="login-password"]').style.display = 'block';
-                }
-            })
-            .catch(() => {
-                // Assume first use: open main UI without auth
-                document.getElementById('login-screen').style.display = 'none';
-                document.getElementById('main-ui').style.display = 'block';
-                isAuthenticated = true;
-                document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
-            });
-    }
-}
-
-document.getElementById('logout-btn').addEventListener('click', async () => {
-    try { await fetch('/api/logout', { method: 'POST' }); } catch (e) {}
-    isAuthenticated = false;
-    document.cookie = 'deye_session=; Path=/; Max-Age=0';
-    showScreen('login-screen');
 });
 
 // --- Status & Registers ---
@@ -505,6 +393,6 @@ function updateStatusBadge(online) {
 // --- Init ---
 
 document.addEventListener('DOMContentLoaded', () => {
-    checkFirstUse();
+    showScreen('main-ui');
     loadRemoteServices();
 });

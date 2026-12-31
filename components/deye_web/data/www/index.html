@@ -8,8 +8,8 @@
 </head>
 <body>
     <div id="app">
-        <!-- Login screen -->
-        <div id="login-screen" class="screen active">
+        <!-- Login screen (hidden by default; Wi-Fi setup is open without password) -->
+        <div id="login-screen" class="screen" style="display:none;">
             <div class="card">
                 <h1>Deye Hub v3</h1>
                 <p class="subtitle">Локальний веб-інтерфейс інвертора</p>
@@ -29,7 +29,7 @@
         </div>
 
         <!-- Main UI -->
-        <div id="main-ui" class="screen" style="display:none;">
+        <div id="main-ui" class="screen">
             <header class="header">
                 <div class="header-left">
                     <span class="logo">Deye Hub v3</span>
