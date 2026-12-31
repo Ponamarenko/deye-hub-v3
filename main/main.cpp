@@ -63,7 +63,7 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "Deye Hub v3");
     ESP_LOGI(kTag, "version=%s", app_desc ? app_desc->version : "unknown");
     ESP_LOGI(kTag, "core: scheduler/store/link (Solarman V5 codec, read-only)");
-    ESP_LOGI(kTag, "web: HTTP server + WebSocket on port 8765");
+    ESP_LOGI(kTag, "web: HTTP server + WebSocket on port 80");
 
     // Инициализация TCP/IP-стека (lwIP) обязательна до любых вызовов сокетов/DNS.
     if (esp_netif_init() != ESP_OK) {
@@ -135,7 +135,7 @@ extern "C" void app_main(void) {
     // Web server (started before Wi-Fi so it can serve the AP page).
     deye_web::WebServer web_server;
     web_server.set_wifi_manager(&wifi_manager);
-    if (web_server.start(&store, &config_store, 8765) != 0) {
+    if (web_server.start(&store, &config_store, 80) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
@@ -219,7 +219,7 @@ extern "C" void app_main(void) {
                      ticks, scheduler.get_pending_requests_count(), store.size(),
                      static_cast<int>(wifi_manager.state()));
             if (wifi_manager.state() == deye_hal::WiFiManager::State::AP) {
-                ESP_LOGI(kTag, "setup AP: SSID=%s (open, no password), web port 8765",
+                ESP_LOGI(kTag, "setup AP: SSID=%s (WPA2-PSK, setup only), web port 80",
                          wifi_manager.ap_ssid());
             }
         }

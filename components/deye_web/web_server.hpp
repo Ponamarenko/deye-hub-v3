@@ -22,13 +22,13 @@ public:
     WebServer();
     ~WebServer();
 
-    // Start the server on a given port (default 8765 — non-standard, no root required,
-    // chosen to avoid conflicts with common services and port scanners).
+    // Start the server on a given port (default 80 — standard HTTP port,
+ // used by the setup page in AP mode).
     // Store and config_store pointers are non-owning; caller keeps them alive.
     // config_store must not be null and must be initialized before start().
     // Returns 0 on success, non-zero on failure.
     int start(deye::Store* store, deye_config::IConfigStore* config_store,
-              uint16_t port = 8765);
+              uint16_t port = 80);
 
     // Stop the server.
     void stop();

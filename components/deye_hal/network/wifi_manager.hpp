@@ -10,11 +10,13 @@
 
 namespace deye_hal {
 
-// WiFiManager — управление Wi-Fi на ESP32-S3.
-// Режимы: открытая точка доступа (AP) только для первичной настройки,
-// и станция (STA) после настройки домашней сети через веб-UI.
-// После перехода в STA точка доступа отключается и не поднимается повторно
-// (повторный сброс настроек кнопкой BOOT возвращает AP для настройки).
+// WiFiManager — управление Wi-Fi на ESP32-S3 (D10).
+// Режимы:
+//   - точка доступа DeyeHub-XXXX (WPA2-PSK, пароль kProvisioningApPassword)
+//     только для первичной настройки;
+//   - станция (STA) после сохранения домашней сети через веб-UI.
+// После перехода в STA точка доступа гаснет (через 60 с Grace) и не
+// поднимается повторно, пока не сбросить настройки кнопкой BOOT.
 // ESP-IDF только, без бизнес-логики, без исключений.
 class WiFiManager {
 public:
@@ -26,6 +28,8 @@ public:
         STA_CONNECTING,    // подключение к домашней сети
         STA_CONNECTED,     // подключено к домашней сети, есть IP
         STA_FAILED,        // не удалось подключиться к домашней сети
+        EmergencyAP,       // аварийная точка доступа после неудачи STA
+        APGraceAfterOnline,// точка доступа гаснет через 60 с после онлайна
         Stopped,
     };
 
@@ -37,8 +41,8 @@ public:
     // Инициализация (вызывается один раз при старте). Не создаёт AP/STA самостоятельно.
     bool init();
 
-    // Поднять открытую точку доступа DeyeHub-XXXX (без пароля) для первичной настройки.
-    // SSID генерируется из MAC один раз и хранится в NVS.
+    // Поднять точку доступа DeyeHub-XXXX (WPA2-PSK, пароль kProvisioningApPassword)
+    // для первичной настройки. SSID генерируется из MAC один раз и хранится в NVS.
     // Возвращает true при успехе.
     bool start_ap();
 
@@ -55,8 +59,8 @@ public:
     // SSID точки доступа (для печати в лог / отображения в UI).
     const char* ap_ssid() const { return ap_ssid_.c_str(); }
 
-    // Пароль точки доступа: всегда пусто (AP открытая, только для первичной настройки).
-    const char* ap_password() const { return ""; }
+    // Пароль точки доступа (WPA2-PSK, только для первичной настройки).
+    const char* ap_password() const { return kProvisioningApPassword; }
 
     // IP адрес станции (или пусто, если нет подключения).
     const char* sta_ip() const { return sta_ip_.c_str(); }
@@ -78,6 +82,12 @@ public:
     // Загрузить сохранённые STA credentials (SSID + пароль).
     bool load_sta_credentials(std::string& ssid, std::string& password);
 
+    // Сохранить STA credentials (вызывается из веб-API /api/wifi/station).
+    bool save_sta_credentials(const char* ssid, const char* password);
+
+    // Очистить STA credentials (сброс настроек).
+    void clear_sta_credentials();
+
 private:
     State state_ = State::Unknown;
     std::string ap_ssid_;
@@ -87,6 +97,17 @@ private:
     StateCallback state_cb_ = nullptr;
     void* state_cb_user_ = nullptr;
 
+    // Пароль точки доступа настройки (WPA2-PSK, D10, единственный одобренный
+    // пароль по умолчанию; действует только до подключения домашней сети).
+    static constexpr const char* kProvisioningApPassword = "12345678";
+
+    // NVS keys for Wi-Fi credentials.
+    static constexpr const char* kNsStaSsid = "wifi.sta_ssid";
+    static constexpr const char* kNsStaPassKey = "wifi.sta_password";
+    static constexpr const char* kNsApSsid = "wifi.ap_ssid";
+    // Legacy key: removed on reset to erase a random AP password from older builds.
+    static constexpr const char* kNsApPassKey = "wifi.ap_password";
+
     // Генерация SSID точки доступа: DeyeHub-XXXX (последние 2 байта MAC).
     std::string generate_ap_ssid();
 
@@ -95,7 +116,6 @@ private:
     bool store_ap_credentials();
     bool load_ap_credentials();
     bool store_sta_credentials(const char* ssid, const char* password);
-    void clear_sta_credentials();
 };
 
 } // namespace deye_hal

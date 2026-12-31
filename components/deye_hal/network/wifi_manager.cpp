@@ -13,13 +13,6 @@ namespace deye_hal {
 
 namespace {
 constexpr const char* kTag = "wifi_manager";
-
-// NVS keys for Wi-Fi credentials.
-constexpr const char* kNsStaSsid = "wifi.sta_ssid";
-constexpr const char* kNsStaPassKey = "wifi.sta_password";
-constexpr const char* kNsApSsid = "wifi.ap_ssid";
-// Legacy key: removed on reset to erase a random AP password from older builds.
-constexpr const char* kNsApPassKey = "wifi.ap_password";
 } // namespace
 
 WiFiManager::WiFiManager() {
@@ -101,15 +94,7 @@ bool WiFiManager::start_ap() {
         return true;
     }
 
-    // Try to load existing AP SSID from NVS.
-    if (!load_ap_credentials()) {
-        ap_ssid_ = generate_ap_ssid();
-        if (!store_ap_credentials()) {
-            ESP_LOGE(kTag, "start_ap: failed to store AP SSID in NVS");
-            // Continue anyway — SSID is deterministic from MAC.
-        }
-    }
-    ESP_LOGI(kTag, "start_ap: setup AP SSID=%s (open, no password)",
+    ESP_LOGI(kTag, "start_ap: setup AP SSID=%s (WPA2-PSK, setup only)",
              ap_ssid_.c_str());
 
     // If Wi-Fi is running (e.g. STA mode), stop it before switching mode
@@ -124,9 +109,12 @@ bool WiFiManager::start_ap() {
                  sizeof(ap_config.ap.ssid) - 1);
     ap_config.ap.ssid_len = std::strlen(ap_ssid_.c_str());
     ap_config.ap.channel = 1;
-    // Open AP: no password (AGENTS.md §2.8, R18). Only for initial setup;
-    // disabled as soon as the home network is configured.
-    ap_config.ap.authmode = WIFI_AUTH_OPEN;
+    // WPA2-PSK setup AP: password kProvisioningApPassword (D10).
+    // Only for initial setup; disabled as soon as the home network is configured.
+    ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    std::strncpy(reinterpret_cast<char*>(ap_config.ap.password),
+                 kProvisioningApPassword,
+                 sizeof(ap_config.ap.password) - 1);
     ap_config.ap.max_connection = 4;
     ap_config.ap.beacon_interval = 100;
 
@@ -183,7 +171,7 @@ bool WiFiManager::connect_sta(const char* ssid, const char* password) {
     }
 
     // Store credentials in NVS.
-    if (!store_sta_credentials(ssid, password ? password : "")) {
+    if (!save_sta_credentials(ssid, password ? password : "")) {
         ESP_LOGE(kTag, "connect_sta: failed to store STA credentials in NVS");
     }
 
@@ -283,28 +271,7 @@ void WiFiManager::notify_state() {
     }
 }
 
-bool WiFiManager::store_ap_credentials() {
-    NvsConfigStore store;
-    if (!store.init()) {
-        return false;
-    }
-    return store.set(kNsApSsid, ap_ssid_);
-}
-
-bool WiFiManager::load_ap_credentials() {
-    NvsConfigStore store;
-    if (!store.init()) {
-        return false;
-    }
-    std::string ssid;
-    if (!store.get(kNsApSsid, ssid) || ssid.empty()) {
-        return false;
-    }
-    ap_ssid_ = ssid;
-    return true;
-}
-
-bool WiFiManager::store_sta_credentials(const char* ssid, const char* password) {
+bool WiFiManager::save_sta_credentials(const char* ssid, const char* password) {
     NvsConfigStore store;
     if (!store.init()) {
         return false;

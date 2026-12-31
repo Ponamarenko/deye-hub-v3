@@ -238,6 +238,18 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
+- **2026-12-31** — D10/D11 реализовано, ветка `fix/d10-setup-wpa2`, CI зелёное (4/4 + selftest 22/22).
+  * `components/deye_hal/network/wifi_manager.{cpp,hpp}`: WPA2-PSK AP, `kProvisioningApPassword="12345678"` (единственный одобренный пароль, D10), новые состояния `EmergencyAP`, `APGraceAfterOnline`, `save_sta_credentials()`.
+  * `main/main.cpp`: порт 8765→80, AP/STA решение, boot reset, alive log.
+  * `components/deye_web/web_server.{hpp,cpp}`: порт 80, `/api/wifi/station` handler.
+  * `components/deye_web/data/www/app.js`: `btn-wifi-connect` делает реальный POST `/api/wifi/station`; `loadNetworkStatus()` загружает `/api/wifi/status` на страницу сети; AP-статус через GET `/api/wifi/ap`; `showSection('network')` вызывает `loadNetworkStatus()`.
+  * `.github/workflows/release.yml`: переписан под D11 — ровно 6 ассетов (`full.bin`, `bootloader.bin`, `partition-table.bin`, `USB_RECOVERY.zip`, `src.tar.gz`, `FLASH_RU.md`), `FLASH_RU.md` генерируется из `partitions.csv` (адреса/размеры без хардкода), валидация состава ассетов, `esptool image_info` на `full.bin`/`app.bin`/`bootloader.bin`, удалены `SHA256SUMS.txt`/`app.bin`/`ota_data_initial.bin` как отдельные ассеты (входят в `USB_RECOVERY.zip`), веб-порт 80 вместо 8765.
+  * `tools/ci/check_secrets.py`, `tools/ci/check_rakes.py`: allowlist для owner-документов (`AGENTS.md`, `RELEASE_REQUIREMENTS_v3.md` — IP `192.168.4.1` (AP-IP) документирует точку настройки) и для D10-исключения `kProvisioningApPassword` в `wifi_manager.hpp` (AGENTS.md §2.8).
+  * `AGENTS.md`, `RELEASE_REQUIREMENTS_v3.md`: IP `192.168.4.1` оставлен как AP-адрес точки настройки (D10, владелец сказал «принято»).
+  * `python3 tools/ci/run_all.py` — 4/4 passed; `check_rakes.py --selftest` — 22/22.
+- **2026-12-31** — Остальное по плану (из контекста задачи): коммит, push ветки, PR в `main`, зелёный CI, слияние, запуск `gh workflow run release.yml -f version=v3.0.0-dev.7 --ref main`, верификация 6 ассетов + `FLASH_RU.md`, инструкция владельцу по-русски (Flash Download Tool, один файл по `0x0`, `DeyeHub-XXXX` / `12345678`, `http://192.168.4.1 (AP-IP)` порт 80).
+- **Не проверено на железе:** первичная настройка Wi-Fi через WPA2 AP и отключение AP после подключения к домашней сети; перезапуск ~240 с на `v3.0.0-dev.5` не диагностирован.
+
 - **2026-12-31** — `v3.0.0-dev.7`, ветка `fix/ap-setup-only`: открытая точка доступа только для
   первичной настройки и отключение AP после подключения к домашней сети.
   * Владелец запросил пароль `123456` для точки доступа. Требование невозможно, потому что
