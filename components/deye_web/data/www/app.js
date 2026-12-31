@@ -148,26 +148,35 @@ document.getElementById('login-password').addEventListener('keypress', (e) => {
     if (e.key === 'Enter') handleLogin();
 });
 
-// Check for first use on load
+// Check for first use on load.
+// If no portal password is set yet, skip login entirely and open the main UI
+// so the owner can configure Wi-Fi immediately (like 1.7.x).
+// Portal password can be set later inside the portal.
 function checkFirstUse() {
-    // If no session cookie and no password set yet, show first-use fields
     const hasSession = document.cookie.split(';').some(c => c.trim().startsWith('deye_session='));
     if (!hasSession) {
-        // Probe server if password is set
         fetch('/api/auth/status')
             .then(r => r.json())
             .then(data => {
                 if (data.password_set === false) {
-                    document.getElementById('first-use').style.display = 'block';
-                    document.getElementById('login-password').style.display = 'none';
-                    document.querySelector('#login-screen label[for="login-password"]').style.display = 'none';
+                    // No password set yet: go straight to main UI (Wi-Fi setup open)
+                    document.getElementById('login-screen').style.display = 'none';
+                    document.getElementById('main-ui').style.display = 'block';
+                    isAuthenticated = true;
+                    document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
+                } else {
+                    // Password is set: show normal login screen
+                    document.getElementById('login-password').style.display = 'block';
+                    document.getElementById('first-use').style.display = 'none';
+                    document.querySelector('#login-screen label[for="login-password"]').style.display = 'block';
                 }
             })
             .catch(() => {
-                // Assume first use
-                document.getElementById('first-use').style.display = 'block';
-                document.getElementById('login-password').style.display = 'none';
-                document.querySelector('#login-screen label[for="login-password"]').style.display = 'none';
+                // Assume first use: open main UI without auth
+                document.getElementById('login-screen').style.display = 'none';
+                document.getElementById('main-ui').style.display = 'block';
+                isAuthenticated = true;
+                document.cookie = 'deye_session=1; Path=/; Max-Age=3600';
             });
     }
 }

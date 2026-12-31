@@ -428,12 +428,32 @@ esp_err_t on_api_password_set(httpd_req_t* req) {
 }
 
 // POST /api/password/change — change password (requires valid session).
+// If no password is configured yet (first use), sets it directly without
+// requiring a current password.
 esp_err_t on_api_password_change(httpd_req_t* req) {
     if (!session_valid(req)) {
         return send_error(req, 401, "unauthorized");
     }
     if (!password_configured()) {
-        return send_error(req, 400, "no password set");
+        // First use: set password directly (no current password to verify).
+        std::string body;
+        read_body(req, body, 512);
+
+        std::string new_password;
+        if (!json_get_string(body, "password", new_password)) {
+            return send_error(req, 400, "missing password");
+        }
+        if (new_password.size() < 4) {
+            return send_error(req, 400, "password too short");
+        }
+
+        if (g_config_store) {
+            if (!g_config_store->set(kPasswordKey, new_password)) {
+                return send_error(req, 500, "failed to store password");
+            }
+        }
+        g_password_set = true;
+        return send_json(req, "{\"ok\":true}");
     }
 
     std::string body;
