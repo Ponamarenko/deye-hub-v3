@@ -39,11 +39,12 @@ def find_secrets(root_dir):
             rel = str(file_path).replace('\\', '/')
             if '/tools/ci/fixtures/bad/' in rel:
                 continue
-            # AGENTS.md and RELEASE_REQUIREMENTS_v3.md document the AP setup IP
-            # 192.168.4.1 (AP-IP) and the owner-approved D10 password; these are
-            # intentional and live in owner docs, not in code.
+            # AGENTS.md, RELEASE_REQUIREMENTS_v3.md and release.yml document the AP
+            # setup IP 192.168.4.1 (AP-IP) and the owner-approved D10 password;
+            # these are intentional and live in owner docs/CI, not in code.
             if rel.endswith(('AGENTS.md', 'RELEASE_REQUIREMENTS_v3.md',
-                             'tools/ci/check_secrets.py', 'docs/PROJECT_HANDOFF.md')):
+                             'tools/ci/check_secrets.py', 'docs/PROJECT_HANDOFF.md',
+                             '.github/workflows/release.yml')):
                 continue
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
