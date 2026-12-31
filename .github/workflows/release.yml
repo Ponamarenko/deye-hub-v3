@@ -141,7 +141,7 @@ jobs:
       env:
         VERSION: ${{ needs.validate-tag.outputs.version }}
       run: |
-        python3 - <<'PYEOF'
+        python3 - <<PYEOF
         import csv, pathlib
 
         ROOT = pathlib.Path(".")
