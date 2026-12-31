@@ -134,6 +134,8 @@ jobs:
             python -m esptool --chip esp32s3 image_info "$f"
           done
         '
+          echo "=== release dir on host after docker ==="
+          ls -la release/
 
     - name: Generate FLASH_RU.md from partitions.csv
       env:
