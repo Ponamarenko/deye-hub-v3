@@ -114,18 +114,6 @@ jobs:
             0x8000 build/partition_table/partition-table.bin \
             0xf000 build/ota_data_initial.bin \
             0x20000 "$APP_IMAGE"
-          # USB recovery bundle for Flash Download Tool.
-          mkdir -p usb_recovery/USB_RECOVERY
-          cp release/bootloader.bin usb_recovery/USB_RECOVERY/bootloader.bin
-          cp release/partition-table.bin usb_recovery/USB_RECOVERY/partition-table.bin
-          cp release/ota_data_initial.bin usb_recovery/USB_RECOVERY/ota_data_initial.bin
-          cp release/app.bin usb_recovery/USB_RECOVERY/app.bin
-          cat > usb_recovery/USB_RECOVERY/ADDRESSES.txt <<EOF
-          bootloader.bin    0x0
-          partition-table.bin    0x8000
-          ota_data_initial.bin    0xf000
-          app.bin    0x20000
-          EOF
           # esptool image_info on bootable ESP images (partition-table.bin is a data table, not an image).
           for f in "release/deye-hub-v3-${VERSION}-full.bin" release/app.bin release/bootloader.bin; do
             python -m esptool --chip esp32s3 image_info "$f"
