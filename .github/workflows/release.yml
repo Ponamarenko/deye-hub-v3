@@ -127,6 +127,8 @@ jobs:
           app.bin    0x20000
           EOF
           python3 tools/ci/make_usb_recovery.py
+          echo "=== release dir inside docker ==="
+          ls -la release/
           # esptool image_info on bootable ESP images (partition-table.bin is a data table, not an image).
           for f in "release/deye-hub-v3-${VERSION}-full.bin" release/app.bin release/bootloader.bin; do
             python -m esptool --chip esp32s3 image_info "$f"
