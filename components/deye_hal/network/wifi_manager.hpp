@@ -11,8 +11,10 @@
 namespace deye_hal {
 
 // WiFiManager — управление Wi-Fi на ESP32-S3.
-// Режимы: точка доступа (AP) при первом запуске / при потере домашней сети,
+// Режимы: открытая точка доступа (AP) только для первичной настройки,
 // и станция (STA) после настройки домашней сети через веб-UI.
+// После перехода в STA точка доступа отключается и не поднимается повторно
+// (повторный сброс настроек кнопкой BOOT возвращает AP для настройки).
 // ESP-IDF только, без бизнес-логики, без исключений.
 class WiFiManager {
 public:
@@ -20,7 +22,7 @@ public:
     enum class State {
         Unknown,
         Starting,          // инициализация стека
-        AP,                // точка доступа активна (домашняя сеть не настроена или недоступна)
+        AP,                // точка доступа активна (только первичная настройка)
         STA_CONNECTING,    // подключение к домашней сети
         STA_CONNECTED,     // подключено к домашней сети, есть IP
         STA_FAILED,        // не удалось подключиться к домашней сети
@@ -35,8 +37,8 @@ public:
     // Инициализация (вызывается один раз при старте). Не создаёт AP/STA самостоятельно.
     bool init();
 
-    // Поднять точку доступа DeyeHub-XXXX со случайным паролем (не короче 10 символов).
-    // Пароль генерируется один раз, хранится в NVS (через config_store) и печатается в лог.
+    // Поднять открытую точку доступа DeyeHub-XXXX (без пароля) для первичной настройки.
+    // SSID генерируется из MAC один раз и хранится в NVS.
     // Возвращает true при успехе.
     bool start_ap();
 
@@ -53,8 +55,8 @@ public:
     // SSID точки доступа (для печати в лог / отображения в UI).
     const char* ap_ssid() const { return ap_ssid_.c_str(); }
 
-    // Пароль точки доступа (печатается в лог при первом создании AP).
-    const char* ap_password() const { return ap_password_.c_str(); }
+    // Пароль точки доступа: всегда пусто (AP открытая, только для первичной настройки).
+    const char* ap_password() const { return ""; }
 
     // IP адрес станции (или пусто, если нет подключения).
     const char* sta_ip() const { return sta_ip_.c_str(); }
@@ -79,7 +81,6 @@ public:
 private:
     State state_ = State::Unknown;
     std::string ap_ssid_;
-    std::string ap_password_;
     std::string sta_ip_;
     esp_netif_t* ap_netif_ = nullptr;
     esp_netif_t* sta_netif_ = nullptr;
@@ -88,9 +89,6 @@ private:
 
     // Генерация SSID точки доступа: DeyeHub-XXXX (последние 2 байта MAC).
     std::string generate_ap_ssid();
-
-    // Генерация случайного пароля AP (не короче 10 символов).
-    std::string generate_ap_password();
 
     void set_state(State new_state);
     void notify_state();

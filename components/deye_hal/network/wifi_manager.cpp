@@ -6,9 +6,6 @@
 
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_system.h"
-#include "esp_timer.h"
-#include "driver/gpio.h"
 #include "lwip/ip4_addr.h"
 #include "nvs_config_store.hpp"
 
@@ -21,16 +18,8 @@ constexpr const char* kTag = "wifi_manager";
 constexpr const char* kNsStaSsid = "wifi.sta_ssid";
 constexpr const char* kNsStaPassKey = "wifi.sta_password";
 constexpr const char* kNsApSsid = "wifi.ap_ssid";
+// Legacy key: removed on reset to erase a random AP password from older builds.
 constexpr const char* kNsApPassKey = "wifi.ap_password";
-
-// BOOT button GPIO (ESP32-S3 SuperMini).
-constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
-
-// AP password minimum length.
-constexpr size_t kApPasswordMinLen = 10;
-
-// Time to try STA connection before falling back to AP (ms).
-constexpr uint32_t kStaTimeoutMs = 60000;
 } // namespace
 
 WiFiManager::WiFiManager() {
@@ -107,48 +96,37 @@ std::string WiFiManager::generate_ap_ssid() {
     return ss.str();
 }
 
-std::string WiFiManager::generate_ap_password() {
-    // 16 random alphanumeric characters (>= 10 minimum).
-    const char* charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const size_t charset_len = std::strlen(charset);
-    std::string password;
-    password.reserve(16);
-    for (size_t i = 0; i < 16; ++i) {
-        password += charset[static_cast<size_t>(esp_random()) % charset_len];
-    }
-    return password;
-}
-
 bool WiFiManager::start_ap() {
     if (state_ == State::AP) {
         return true;
     }
 
-    // Try to load existing AP credentials from NVS.
+    // Try to load existing AP SSID from NVS.
     if (!load_ap_credentials()) {
         ap_ssid_ = generate_ap_ssid();
-        ap_password_ = generate_ap_password();
         if (!store_ap_credentials()) {
-            ESP_LOGE(kTag, "start_ap: failed to store AP credentials in NVS");
-            // Continue anyway — credentials will be regenerated next boot.
+            ESP_LOGE(kTag, "start_ap: failed to store AP SSID in NVS");
+            // Continue anyway — SSID is deterministic from MAC.
         }
-        ESP_LOGI(kTag, "start_ap: new AP credentials generated");
-        ESP_LOGI(kTag, "start_ap: AP SSID=%s", ap_ssid_.c_str());
-        ESP_LOGI(kTag, "start_ap: AP password=%s", ap_password_.c_str());
-    } else {
-        ESP_LOGI(kTag, "start_ap: using stored AP credentials");
-        ESP_LOGI(kTag, "start_ap: AP SSID=%s", ap_ssid_.c_str());
-        ESP_LOGI(kTag, "start_ap: AP password=%s", ap_password_.c_str());
+    }
+    ESP_LOGI(kTag, "start_ap: setup AP SSID=%s (open, no password)",
+             ap_ssid_.c_str());
+
+    // If Wi-Fi is running (e.g. STA mode), stop it before switching mode
+    // so the previous interface is cleanly torn down.
+    if (state_ != State::Stopped && state_ != State::Unknown &&
+        state_ != State::Starting) {
+        esp_wifi_stop();
     }
 
     wifi_config_t ap_config = {};
     std::strncpy(reinterpret_cast<char*>(ap_config.ap.ssid), ap_ssid_.c_str(),
                  sizeof(ap_config.ap.ssid) - 1);
     ap_config.ap.ssid_len = std::strlen(ap_ssid_.c_str());
-    std::strncpy(reinterpret_cast<char*>(ap_config.ap.password), ap_password_.c_str(),
-                 sizeof(ap_config.ap.password) - 1);
     ap_config.ap.channel = 1;
-    ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    // Open AP: no password (AGENTS.md §2.8, R18). Only for initial setup;
+    // disabled as soon as the home network is configured.
+    ap_config.ap.authmode = WIFI_AUTH_OPEN;
     ap_config.ap.max_connection = 4;
     ap_config.ap.beacon_interval = 100;
 
@@ -176,11 +154,18 @@ bool WiFiManager::connect_sta(const char* ssid, const char* password) {
         return false;
     }
 
-    // Stop AP if running, switch to STA mode.
+    // Stop Wi-Fi (including AP if running) before switching to STA-only mode.
+    // After this point the setup AP is disabled and will not be restarted.
+    if (state_ != State::Stopped && state_ != State::Unknown &&
+        state_ != State::Starting) {
+        esp_wifi_stop();
+    }
     if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) {
         ESP_LOGE(kTag, "connect_sta: esp_wifi_set_mode(STA) failed");
         return false;
     }
+    ap_ssid_.clear();
+    sta_ip_.clear();
 
     wifi_config_t sta_config = {};
     std::strncpy(reinterpret_cast<char*>(sta_config.sta.ssid), ssid,
@@ -224,7 +209,8 @@ void WiFiManager::stop() {
     }
     esp_wifi_disconnect();
     esp_wifi_stop();
-    esp_wifi_deinit();
+    // Keep the driver initialized: reset_settings()/BOOT re-enables the setup AP
+    // right after stop(), which would fail with ESP_ERR_WIFI_NOT_INIT after deinit.
     set_state(State::Stopped);
 }
 
@@ -252,7 +238,7 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
             case WIFI_EVENT_STA_DISCONNECTED: {
                 wifi_event_sta_disconnected_t* disc =
                     static_cast<wifi_event_sta_disconnected_t*>(event_data);
-                ESP_LOGW(kTag, "event: STA disconnected from SSID, reason=%d",
+                ESP_LOGW(kTag, "event: STA disconnected from SSID, reason=%d (AP stays off)",
                          disc->reason);
                 if (state_ == State::STA_CONNECTING) {
                     set_state(State::STA_FAILED);
@@ -302,10 +288,7 @@ bool WiFiManager::store_ap_credentials() {
     if (!store.init()) {
         return false;
     }
-    if (!store.set(kNsApSsid, ap_ssid_)) {
-        return false;
-    }
-    return store.set(kNsApPassKey, ap_password_);
+    return store.set(kNsApSsid, ap_ssid_);
 }
 
 bool WiFiManager::load_ap_credentials() {
@@ -313,12 +296,11 @@ bool WiFiManager::load_ap_credentials() {
     if (!store.init()) {
         return false;
     }
-    std::string ssid, password;
-    if (!store.get(kNsApSsid, ssid) || !store.get(kNsApPassKey, password)) {
+    std::string ssid;
+    if (!store.get(kNsApSsid, ssid) || ssid.empty()) {
         return false;
     }
     ap_ssid_ = ssid;
-    ap_password_ = password;
     return true;
 }
 
@@ -371,7 +353,6 @@ bool WiFiManager::reset_settings() {
     }
 
     ap_ssid_.clear();
-    ap_password_.clear();
     sta_ip_.clear();
     set_state(State::Unknown);
 
