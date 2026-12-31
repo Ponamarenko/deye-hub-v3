@@ -236,6 +236,16 @@ jobs:
         # Checksums appended after assets are uploaded (in create-release job).
         echo "FLASH_RU.md header generated."
 
+    - name: Keep only the 6 required release assets
+      run: |
+        VERSION="${{ needs.validate-tag.outputs.version }}"
+        # app.bin, ota_data_initial.bin and IDF_SIZE.txt are intermediate
+        # build outputs; they ship only inside USB_RECOVERY.zip, not as
+        # separate assets (D11: exactly 6 files).
+        rm -f release/app.bin release/ota_data_initial.bin release/IDF_SIZE.txt
+        echo "Remaining assets:"
+        ls -1 release/
+
     - name: Upload artifacts
       uses: actions/upload-artifact@v4
       with:
