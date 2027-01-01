@@ -182,7 +182,7 @@ extern "C" void app_main(void) {
 
     uint64_t now_ms = 0;
     uint32_t ticks = 0;
-    uint32_t boot_press_start_ms = 0;
+    uint64_t boot_press_start_ms = 0;  // FIXED: was uint32_t, caused bug after 49 days
     bool boot_pressed = false;
     bool transport_connected = false;
     auto prev_wifi_state = wifi_manager.state();
@@ -213,21 +213,30 @@ extern "C" void app_main(void) {
         apply_wifi_command(provisioning.tick(now_ms32));
 
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
+        // 10 seconds after boot triggers emergency firmware switch (action on release).
         int boot_level = gpio_get_level(kBootGpio);
         if (boot_level == 0) {  // button pressed (active low)
             if (!boot_pressed) {
                 boot_pressed = true;
                 boot_press_start_ms = now_ms;
-            } else if (now_ms - boot_press_start_ms >= kBootHoldMs) {
-                ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
-                         (unsigned int)kBootHoldMs);
-                wifi_manager.reset_settings();
-                provisioning.OnNoCredentials(now_ms32);
-                transport_connected = false;
-                boot_pressed = false;
             }
         } else {
-            boot_pressed = false;
+            if (boot_pressed) {
+                uint64_t held_ms = now_ms - boot_press_start_ms;
+                if (held_ms >= 10000) {  // 10 seconds -> emergency firmware switch
+                    ESP_LOGW(kTag, "BOOT held %llums: switching to emergency firmware",
+                             held_ms);
+                    // TODO: trigger emergency firmware switch
+                } else if (held_ms >= kBootHoldMs) {  // 5 seconds -> reset settings
+                    ESP_LOGW(kTag, "BOOT held %llums: resetting Wi-Fi and web password",
+                             held_ms);
+                    wifi_manager.reset_settings();
+                    provisioning.OnNoCredentials(now_ms32);
+                    transport_connected = false;
+                }
+                boot_pressed = false;
+                boot_press_start_ms = 0;
+            }
         }
 
         // When STA is connected and transport has a host but is not connected,

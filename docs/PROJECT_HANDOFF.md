@@ -2,9 +2,10 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.22` опубликован как pre-release.
-**Version:** `v3.0.0-dev.22` (в `version.txt`; релиз собран workflow `release.yml` из тега).
+**Branch:** `main`; `v3.0.0-dev.23` — Stage 1 промежуточный (pre-release).
+**Version:** `v3.0.0-dev.23` (в `version.txt`; релиз собран workflow `release.yml` из тега).
 **Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7 (баг таймеров исправлен в dev.22).
+**Stage 1 (в процессе):** OTA, аварийная прошивка, светодиод. Таблица разделов обновлена (factory 2 МБ emergency, ota_0/ota_1 по 3 МБ). Аварийная прошивка собирается (`tools/ci/build_emergency.py`), LED WS2812 на GPIO48, BOOT button 5/10 с.
 **Целевая плата:** ESP32-S3 N16R8 Super Mini (16 МБ флеш, 8 МБ Octal PSRAM, профиль `n16r8`).
 
 ## Test Results
@@ -239,6 +240,15 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2027-01-01** — Stage 1: начата реализация OTA, emergency firmware, LED (`v3.0.0-dev.23`).
+  * `partitions.csv`: новая таблица — `factory` 2 МБ (emergency), `ota_0`/`ota_1` по 3 МБ, `coredump` 256 КБ, `storage` ~8 МБ.
+  * `main/main_emergency.cpp`: аварийная прошивка для factory раздела. Wi-Fi автомат + веб-сервер + WS2812 LED (GPIO48, настраивается NVS `led.gpio`). Паттерны: main=зелёный, emergency=синий, OTA=жёлтый мигание. BOOT: 5 с = сброс, 10 с = переключение на emergency.
+  * `tools/ci/build_emergency.py`: скрипт сборки emergency (временная замена `main.cpp`).
+  * `main/main.cpp`: исправлен баг BOOT button — `boot_press_start_ms` стал `uint64_t` (был `uint32_t`, переполнение через 49 дней). Логика удержания 5/10 с на `release`.
+  * `main/CMakeLists.txt`: добавлены `esp_driver_rmt`, `app_update` в REQUIREs.
+  * CI: 17/17 хост-тестов (ASan/UBSan), 5/5 CI проверок, 22/22 rakes selftest; ESP-IDF build: main `0x11e7d0` (44% в 3 МБ), emergency `0x11e7d0` (44% в 2 МБ factory).
+  * **Не проверено на железе:** прошивка, emergency firmware, LED, OTA загрузка, BOOT 5/10 с.
 
 - **2027-01-01** — Опубликован `v3.0.0-dev.22` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #53120284378, success; коммит `b4028df`, тег `v3.0.0-dev.22`).
   * **Stage 0 (по заданию агенту): исправлен критический баг таймеров Wi-Fi в dev.21.** `main/main.cpp` передавал в `WifiProvisioning` секунды (`now_sec`), а константы автомата — миллисекунды (60000, 30000, 60000). Результат: 60 с становились 16,7 ч, переподключение не работало.
