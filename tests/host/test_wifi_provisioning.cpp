@@ -157,3 +157,54 @@ TEST(WifiProvisioning, StateNames) {
     EXPECT_STREQ(wifi_provisioning_state_name(WifiProvisioningState::AP_GRACE_AFTER_ONLINE),
                  "AP_GRACE_AFTER_ONLINE");
 }
+
+// Тест интеграции: имитация главного цикла main.cpp, который передаёт миллисекунды.
+// Ранее баг: main.cpp передавал секунды (now_sec), а автомат ждал миллисекунды.
+TEST(WifiProvisioning, MainLoopIntegrationMsNotSec) {
+    WifiProvisioning p;
+    p.init(true, 0);  // есть сохранённые credentials
+
+    // Имитация main loop: tick каждые 250 мс, передаём накопленные миллисекунды
+    uint32_t now_ms = 0;
+    for (int i = 0; i < 40; ++i) {  // 40 * 250 мс = 10 с
+        now_ms += 250;
+        p.tick(now_ms);
+    }
+    // Через 10 с всё ещё в STA_CONNECTING (таймаут 60 с = 60000 мс)
+    EXPECT_EQ(p.state(), WifiProvisioningState::STA_CONNECTING);
+
+    // Продолжаем до 59 с
+    for (int i = 0; i < 196; ++i) {  // 196 * 250 мс = 49 с, итого 59 с
+        now_ms += 250;
+        p.tick(now_ms);
+    }
+    EXPECT_EQ(p.state(), WifiProvisioningState::STA_CONNECTING);
+
+    // Ещё 2 с (итого 61 с) → EMERGENCY_AP
+    now_ms += 2000;
+    p.tick(now_ms);
+    EXPECT_EQ(p.state(), WifiProvisioningState::EMERGENCY_AP);
+
+    // Проверка фоновых попыток: каждые 30 с = 30000 мс
+    now_ms += 29000;  // 29 с
+    EXPECT_EQ(p.tick(now_ms), WifiProvisioningCommand::NONE);
+    now_ms += 2000;   // 31 с с последней попытки
+    EXPECT_EQ(p.tick(now_ms), WifiProvisioningCommand::CONNECT_STA);
+}
+
+// Тест: если ошибочно передавать секунды вместо миллисекунд, таймауты сломаны.
+// Этот тест документально закрепляет правильное поведение.
+TEST(WifiProvisioning, SecondsVsMillisecondsBugDoc) {
+    WifiProvisioning p;
+    p.init(true, 0);
+
+    // Если передавать секунды (как было в баге): 60 секунд = значение 60
+    // Автомат думает, что прошло 60 мс, а не 60 с.
+    p.tick(60);  // 60 мс — ничтожно мало
+    EXPECT_EQ(p.state(), WifiProvisioningState::STA_CONNECTING);
+
+    // Правильно — передавать миллисекунды: 60000 мс = 60 с
+    p.init(true, 0);
+    p.tick(60000);  // 60 с в миллисекундах
+    EXPECT_EQ(p.state(), WifiProvisioningState::EMERGENCY_AP);
+}

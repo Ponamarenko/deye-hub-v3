@@ -191,26 +191,26 @@ extern "C" void app_main(void) {
         scheduler.tick(now_ms);
         now_ms += kTickMs;
         ++ticks;
-        const uint32_t now_sec = static_cast<uint32_t>(now_ms / 1000ULL);
+        const uint32_t now_ms32 = static_cast<uint32_t>(now_ms);
 
         // Deliver HTTP /save notification into the single-threaded automaton.
         if (credentials_saved_flag.exchange(false)) {
-            provisioning.OnCredentialsSaved(now_sec);
+            provisioning.OnCredentialsSaved(now_ms32);
         }
 
         // Translate HAL state transitions into automaton events.
         const auto cur_wifi_state = wifi_manager.state();
         if (cur_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTED &&
             prev_wifi_state != deye_hal::WiFiManager::State::STA_CONNECTED) {
-            provisioning.OnStaConnected(now_sec);
+            provisioning.OnStaConnected(now_ms32);
         } else if (cur_wifi_state == deye_hal::WiFiManager::State::STA_FAILED &&
                    (prev_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTED ||
                     prev_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTING)) {
-            provisioning.OnStaDisconnected(now_sec);
+            provisioning.OnStaDisconnected(now_ms32);
         }
         prev_wifi_state = cur_wifi_state;
 
-        apply_wifi_command(provisioning.tick(now_sec));
+        apply_wifi_command(provisioning.tick(now_ms32));
 
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
         int boot_level = gpio_get_level(kBootGpio);
@@ -222,7 +222,7 @@ extern "C" void app_main(void) {
                 ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
                          (unsigned int)kBootHoldMs);
                 wifi_manager.reset_settings();
-                provisioning.OnNoCredentials(now_sec);
+                provisioning.OnNoCredentials(now_ms32);
                 transport_connected = false;
                 boot_pressed = false;
             }
