@@ -139,8 +139,9 @@ bool WiFiManager::start_ap() {
     ap_config.ap.max_connection = 4;
     ap_config.ap.beacon_interval = 100;
 
-    if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK) {
-        ESP_LOGE(kTag, "start_ap: esp_wifi_set_mode(AP) failed");
+    // APSTA: station interface is required for /scan even on a clean board (п.4).
+    if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) {
+        ESP_LOGE(kTag, "start_ap: esp_wifi_set_mode(APSTA) failed");
         return false;
     }
     if (esp_wifi_set_config(WIFI_IF_AP, &ap_config) != ESP_OK) {
@@ -212,10 +213,34 @@ bool WiFiManager::connect_sta(const char* ssid, const char* password) {
     return true;
 }
 
-bool WiFiManager::connect_sta_keep_ap(const char* ssid, const char* password) {
-    if (!ssid || ssid[0] == '\0') {
-        last_error_ = "Не указано имя сети Wi-Fi";
+void WiFiManager::set_pending_credentials(const char* ssid, const char* password) {
+    pending_ssid_ = ssid ? ssid : "";
+    pending_password_ = password ? password : "";
+}
+
+bool WiFiManager::commit_credentials() {
+    if (pending_ssid_.empty()) {
+        return true; // nothing new to commit
+    }
+    if (!save_sta_credentials(pending_ssid_.c_str(), pending_password_.c_str())) {
+        ESP_LOGE(kTag, "commit_credentials: failed to store STA credentials in NVS");
         return false;
+    }
+    ESP_LOGI(kTag, "commit_credentials: saved SSID=%s after IP received",
+             pending_ssid_.c_str());
+    pending_ssid_.clear();
+    pending_password_.clear();
+    return true;
+}
+
+bool WiFiManager::connect_sta_with_saved() {
+    std::string ssid = pending_ssid_;
+    std::string password = pending_password_;
+    if (ssid.empty()) {
+        if (!load_sta_credentials(ssid, password) || ssid.empty()) {
+            last_error_ = "Нет сохранённых настроек Wi-Fi";
+            return false;
+        }
     }
     if (ap_ssid_.empty()) {
         ap_ssid_ = generate_ap_ssid();
@@ -233,51 +258,68 @@ bool WiFiManager::connect_sta_keep_ap(const char* ssid, const char* password) {
     ap_config.ap.beacon_interval = 100;
 
     wifi_config_t sta_config = {};
-    std::strncpy(reinterpret_cast<char*>(sta_config.sta.ssid), ssid,
+    std::strncpy(reinterpret_cast<char*>(sta_config.sta.ssid), ssid.c_str(),
                  sizeof(sta_config.sta.ssid) - 1);
-    if (password && password[0] != '\0') {
-        std::strncpy(reinterpret_cast<char*>(sta_config.sta.password), password,
+    if (!password.empty()) {
+        std::strncpy(reinterpret_cast<char*>(sta_config.sta.password), password.c_str(),
                      sizeof(sta_config.sta.password) - 1);
     }
     sta_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
     sta_config.sta.pmf_cfg.capable = true;
 
-    // AP+STA: setup AP stays visible even if the home network rejects the password.
-    if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) {
-        last_error_ = "Не удалось переключить Wi-Fi в режим AP+STA";
+    // APSTA: setup AP stays visible until the 60 s grace expires after online.
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    if (esp_wifi_get_mode(&mode) != ESP_OK || (mode & WIFI_MODE_AP) == 0) {
+        if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) {
+            last_error_ = "Не удалось переключить Wi-Fi в режим AP+STA";
+            return false;
+        }
+    }
+    if (esp_wifi_set_config(WIFI_IF_AP, &ap_config) != ESP_OK ||
+        esp_wifi_set_config(WIFI_IF_STA, &sta_config) != ESP_OK) {
+        last_error_ = "Не удалось настроить Wi-Fi";
         return false;
     }
-    if (esp_wifi_set_config(WIFI_IF_AP, &ap_config) != ESP_OK) {
-        last_error_ = "Не удалось настроить точку доступа";
-        return false;
-    }
-    if (esp_wifi_set_config(WIFI_IF_STA, &sta_config) != ESP_OK) {
-        last_error_ = "Не удалось настроить станцию Wi-Fi";
-        return false;
-    }
-    if (!save_sta_credentials(ssid, password ? password : "")) {
-        ESP_LOGE(kTag, "connect_sta_keep_ap: failed to store STA credentials in NVS");
-    }
-
     last_error_.clear();
-    set_state(State::STA_CONNECTING);
     if (esp_wifi_start() != ESP_OK) {
         last_error_ = "Не удалось запустить Wi-Fi";
-        set_state(State::EmergencyAP);
         return false;
     }
     if (esp_wifi_connect() != ESP_OK) {
         last_error_ = "Не удалось начать подключение";
-        set_state(State::EmergencyAP);
         return false;
     }
-    ESP_LOGI(kTag, "connect_sta_keep_ap: connecting to SSID=%s (AP stays active)", ssid);
+    ESP_LOGI(kTag, "connect_sta_with_saved: connecting to SSID=%s (APSTA)", ssid.c_str());
+    return true;
+}
+
+void WiFiManager::disconnect_sta() {
+    esp_wifi_disconnect();
+}
+
+bool WiFiManager::stop_ap_only() {
+    // Switch to STA-only without stopping the driver, so the home network
+    // connection stays alive while the setup AP disappears.
+    if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) {
+        ESP_LOGE(kTag, "stop_ap_only: esp_wifi_set_mode(STA) failed");
+        return false;
+    }
+    ap_ip_.clear();
+    if (state_ == State::AP || state_ == State::EmergencyAP ||
+        state_ == State::APGraceAfterOnline) {
+        set_state(state_ == State::AP ? State::Stopped : State::STA_CONNECTED);
+    }
+    ESP_LOGI(kTag, "stop_ap_only: setup AP turned off, STA kept");
     return true;
 }
 
 bool WiFiManager::ap_active() const {
-    return state_ == State::AP || state_ == State::EmergencyAP ||
-           state_ == State::APGraceAfterOnline;
+    if (state_ == State::Stopped || state_ == State::Unknown ||
+        state_ == State::Starting) {
+        return false;
+    }
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    return (esp_wifi_get_mode(&mode) == ESP_OK) && ((mode & WIFI_MODE_AP) != 0);
 }
 
 const char* WiFiManager::ap_ip() const {
@@ -362,6 +404,8 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
         connection_failures_ = 0;
         last_disconnect_reason_ = 0;
         last_error_.clear();
+        // Save new credentials only after a confirmed IP (п.2).
+        commit_credentials();
         ESP_LOGI(kTag, "event: STA got IP %s", ip.c_str());
         set_state(State::STA_CONNECTED);
     }
@@ -439,6 +483,10 @@ bool WiFiManager::reset_settings() {
 
     ap_ssid_.clear();
     sta_ip_.clear();
+    pending_ssid_.clear();
+    pending_password_.clear();
+    last_error_.clear();
+    connection_failures_ = 0;
     set_state(State::Unknown);
 
     ESP_LOGW(kTag, "reset_settings: settings cleared");

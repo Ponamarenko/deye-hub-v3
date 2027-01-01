@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -41,6 +42,10 @@ public:
 
     // Set the Wi-Fi manager (non-owning). Used by /api/wifi/* endpoints.
     void set_wifi_manager(deye_hal::WiFiManager* wifi_manager);
+
+    // Called from HTTP handler thread when new Wi-Fi credentials are saved.
+    // main uses it to notify the wifi_provisioning automaton.
+    void set_credentials_saved_callback(std::function<void()> cb);
 
 private:
     struct Impl;

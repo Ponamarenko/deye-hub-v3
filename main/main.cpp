@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +16,7 @@
 #include "esp_timer.h"
 
 #include "scheduler/scheduler.hpp"
+#include "wifi_provisioning.hpp"
 #include "store/store.hpp"
 #include "link/solarman_v5_link.hpp"
 #include "link/retry_policy.hpp"
@@ -39,8 +41,10 @@ constexpr const char* kNsLoggerPort = "logger.port";
 constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
 constexpr uint32_t kBootHoldMs = 5000;
 
-// Main loop tick interval (ms).
-constexpr uint32_t kTickMs = 1000;
+// Main loop tick interval (ms): fine enough to react to Wi-Fi events quickly.
+constexpr uint32_t kTickMs = 250;
+// Alive log every 30 s (120 ticks at 250 ms).
+constexpr uint32_t kAliveTicks = 30000U / kTickMs;
 
 // Parse decimal string to uint16_t without exceptions (returns false on failure).
 bool parse_u16(const char* str, uint16_t& out) {
@@ -133,33 +137,43 @@ extern "C" void app_main(void) {
     }
 
     // Web server (started before Wi-Fi so it can serve the AP page).
+    std::atomic<bool> credentials_saved_flag{false};
     deye_web::WebServer web_server;
     web_server.set_wifi_manager(&wifi_manager);
+    web_server.set_credentials_saved_callback([&credentials_saved_flag]() {
+        credentials_saved_flag.store(true);
+    });
     if (web_server.start(&store, &config_store, 80) != 0) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
-    // Decide Wi-Fi mode: if home network credentials are stored, try STA;
-    // otherwise start AP (DeyeHub-XXXX) for initial setup.
+    // Wi-Fi provisioning automaton (AGENTS.md §7): single owner of retry/grace logic.
     std::string sta_ssid, sta_password;
-    if (wifi_manager.load_sta_credentials(sta_ssid, sta_password) && !sta_ssid.empty()) {
-        ESP_LOGI(kTag, "stored home network credentials found; trying STA");
-        if (wifi_manager.connect_sta(sta_ssid.c_str(),
-                                     sta_password.empty() ? nullptr
-                                                          : sta_password.c_str())) {
-            ESP_LOGI(kTag, "STA connection started to SSID=%s", sta_ssid.c_str());
-        } else {
-            ESP_LOGE(kTag, "failed to start STA connection; falling back to AP");
-            if (!wifi_manager.start_ap()) {
-                ESP_LOGE(kTag, "failed to start AP");
-            }
+    bool has_credentials = wifi_manager.load_sta_credentials(sta_ssid, sta_password) &&
+                           !sta_ssid.empty();
+    deye_core::WifiProvisioning provisioning;
+    provisioning.init(has_credentials, 0);
+
+    auto apply_wifi_command = [&](deye_core::WifiProvisioningCommand cmd) {
+        switch (cmd) {
+            case deye_core::WifiProvisioningCommand::START_AP:
+                if (!wifi_manager.start_ap()) ESP_LOGE(kTag, "START_AP failed");
+                break;
+            case deye_core::WifiProvisioningCommand::STOP_AP:
+                if (!wifi_manager.stop_ap_only()) ESP_LOGE(kTag, "STOP_AP failed");
+                break;
+            case deye_core::WifiProvisioningCommand::CONNECT_STA:
+                if (!wifi_manager.connect_sta_with_saved()) {
+                    ESP_LOGW(kTag, "CONNECT_STA failed: %s", wifi_manager.last_error());
+                }
+                break;
+            case deye_core::WifiProvisioningCommand::DISCONNECT_STA:
+                wifi_manager.disconnect_sta();
+                break;
+            case deye_core::WifiProvisioningCommand::NONE:
+                break;
         }
-    } else {
-        ESP_LOGI(kTag, "no home network credentials; starting AP");
-        if (!wifi_manager.start_ap()) {
-            ESP_LOGE(kTag, "failed to start AP");
-        }
-    }
+    };
 
     // BOOT button setup (active low on ESP32-S3 SuperMini).
     gpio_reset_pin(kBootGpio);
@@ -171,11 +185,32 @@ extern "C" void app_main(void) {
     uint32_t boot_press_start_ms = 0;
     bool boot_pressed = false;
     bool transport_connected = false;
+    auto prev_wifi_state = wifi_manager.state();
 
     for (;;) {
         scheduler.tick(now_ms);
         now_ms += kTickMs;
         ++ticks;
+        const uint32_t now_sec = static_cast<uint32_t>(now_ms / 1000ULL);
+
+        // Deliver HTTP /save notification into the single-threaded automaton.
+        if (credentials_saved_flag.exchange(false)) {
+            provisioning.OnCredentialsSaved(now_sec);
+        }
+
+        // Translate HAL state transitions into automaton events.
+        const auto cur_wifi_state = wifi_manager.state();
+        if (cur_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTED &&
+            prev_wifi_state != deye_hal::WiFiManager::State::STA_CONNECTED) {
+            provisioning.OnStaConnected(now_sec);
+        } else if (cur_wifi_state == deye_hal::WiFiManager::State::STA_FAILED &&
+                   (prev_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTED ||
+                    prev_wifi_state == deye_hal::WiFiManager::State::STA_CONNECTING)) {
+            provisioning.OnStaDisconnected(now_sec);
+        }
+        prev_wifi_state = cur_wifi_state;
+
+        apply_wifi_command(provisioning.tick(now_sec));
 
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
         int boot_level = gpio_get_level(kBootGpio);
@@ -187,10 +222,7 @@ extern "C" void app_main(void) {
                 ESP_LOGW(kTag, "BOOT held %ums: resetting Wi-Fi and web password",
                          (unsigned int)kBootHoldMs);
                 wifi_manager.reset_settings();
-                // After reset, restart AP for re-setup.
-                if (!wifi_manager.start_ap()) {
-                    ESP_LOGE(kTag, "failed to restart AP after reset");
-                }
+                provisioning.OnNoCredentials(now_sec);
                 transport_connected = false;
                 boot_pressed = false;
             }
@@ -213,12 +245,13 @@ extern "C" void app_main(void) {
             }
         }
 
-        if ((ticks % 30U) == 0U) {
+        if ((ticks % kAliveTicks) == 0U) {
             web_server.broadcast_registers();
-            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu wifi=%d",
+            ESP_LOGI(kTag, "alive ticks=%" PRIu32 " pending=%zu store_size=%zu wifi=%d prov=%s",
                      ticks, scheduler.get_pending_requests_count(), store.size(),
-                     static_cast<int>(wifi_manager.state()));
-            if (wifi_manager.state() == deye_hal::WiFiManager::State::AP) {
+                     static_cast<int>(wifi_manager.state()),
+                     deye_core::wifi_provisioning_state_name(provisioning.state()));
+            if (wifi_manager.ap_active()) {
                 ESP_LOGI(kTag, "setup AP: SSID=%s (WPA2-PSK, setup only), web port 80",
                          wifi_manager.ap_ssid());
             }

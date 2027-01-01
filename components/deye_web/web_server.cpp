@@ -40,6 +40,7 @@ constexpr const char* kPasswordKey = "web.password";
 
 // Wi-Fi manager (non-owning, set from main).
 deye_hal::WiFiManager* g_wifi_manager = nullptr;
+std::function<void()> g_credentials_saved_cb;
 
 // WebSocket clients
 constexpr int kMaxWsClients = 4;
@@ -641,9 +642,9 @@ esp_err_t on_api_wifi_station(httpd_req_t* req) {
     }
     json_get_string(body, "password", password);
 
-    if (!g_wifi_manager->connect_sta(ssid.c_str(),
-                                     password.empty() ? nullptr : password.c_str())) {
-        return send_error(req, 500, "failed to start station connection");
+    g_wifi_manager->set_pending_credentials(ssid.c_str(), password.c_str());
+    if (g_credentials_saved_cb) {
+        g_credentials_saved_cb();
     }
     return send_json(req, "{\"ok\":true}");
 }
@@ -761,17 +762,27 @@ esp_err_t on_portal_api_config(httpd_req_t* req) {
 esp_err_t on_portal_scan(httpd_req_t* req) {
     wifi_scan_config_t scan_cfg{};
     scan_cfg.show_hidden = false;
-    if (esp_wifi_scan_start(&scan_cfg, true) != ESP_OK) {
-        return send_json(req, "[]");
+    esp_err_t err = esp_wifi_scan_start(&scan_cfg, true);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "/scan: esp_wifi_scan_start failed: %s", esp_err_to_name(err));
+        return send_plain_error(req, 500, "Ошибка сканирования Wi-Fi: интерфейс станции недоступен");
     }
     uint16_t count = 0;
-    if (esp_wifi_scan_get_ap_num(&count) != ESP_OK || count == 0) {
+    err = esp_wifi_scan_get_ap_num(&count);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "/scan: esp_wifi_scan_get_ap_num failed: %s", esp_err_to_name(err));
+        return send_plain_error(req, 500, "Ошибка чтения списка сетей Wi-Fi");
+    }
+    if (count == 0) {
+        ESP_LOGW(kTag, "/scan: no networks found");
         return send_json(req, "[]");
     }
     std::vector<wifi_ap_record_t> records(count);
     uint16_t got = count;
-    if (esp_wifi_scan_get_ap_records(&got, records.data()) != ESP_OK) {
-        return send_json(req, "[]");
+    err = esp_wifi_scan_get_ap_records(&got, records.data());
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "/scan: esp_wifi_scan_get_ap_records failed: %s", esp_err_to_name(err));
+        return send_plain_error(req, 500, "Ошибка чтения списка сетей Wi-Fi");
     }
     std::string json = "[";
     bool first = true;
@@ -799,8 +810,8 @@ esp_err_t on_portal_save(httpd_req_t* req) {
     parse_form(body, fields);
 
     std::string ssid, password;
+    bool password_sent = form_get(fields, "wifi_password", password);
     form_get(fields, "wifi_ssid", ssid);
-    form_get(fields, "wifi_password", password);
     if (ssid.empty()) {
         return send_plain_error(req, 400, "Укажите имя сети Wi-Fi");
     }
@@ -808,25 +819,31 @@ esp_err_t on_portal_save(httpd_req_t* req) {
         return send_plain_error(req, 500, "Wi-Fi менеджер недоступен");
     }
 
-    if (!g_wifi_manager->connect_sta_keep_ap(ssid.c_str(),
-                                             password.empty() ? nullptr : password.c_str())) {
-        return send_plain_error(req, 400,
-                                g_wifi_manager->last_error()[0]
-                                    ? g_wifi_manager->last_error()
-                                    : "Не удалось сохранить настройки Wi-Fi");
+    // Empty password field with the same SSID keeps the stored password (п.3).
+    std::string saved_ssid, saved_pass;
+    g_wifi_manager->load_sta_credentials(saved_ssid, saved_pass);
+    if (!password_sent && ssid == saved_ssid) {
+        password = saved_pass;
     }
 
-    // Wait briefly for the connection result so the portal shows the reason
-    // immediately on a wrong password; the setup AP stays active throughout.
+    // Do not write NVS yet: commit happens only after IP is received (п.2).
+    g_wifi_manager->set_pending_credentials(ssid.c_str(), password.c_str());
+    if (g_credentials_saved_cb) {
+        g_credentials_saved_cb();
+    }
+
+    // Wait for the connection result so the portal shows the IP or the reason
+    // immediately; the setup AP stays active until the 60 s grace (п.6).
     for (int i = 0; i < 50; ++i) {
         if (g_wifi_manager->sta_connected()) {
-            return send_json(req, "{\"ok\":true,\"restarting\":false}");
+            std::string json = "{\"ok\":true,\"restarting\":false,\"ip\":\"";
+            json += escape_json(g_wifi_manager->sta_ip());
+            json += "\"}";
+            return send_json(req, json.c_str());
         }
-        if (g_wifi_manager->state() == deye_hal::WiFiManager::State::EmergencyAP) {
-            return send_plain_error(req, 400,
-                                    g_wifi_manager->last_error()[0]
-                                        ? g_wifi_manager->last_error()
-                                        : "Не удалось подключиться к Wi-Fi; точка доступа осталась включённой");
+        if (g_wifi_manager->last_error()[0] &&
+            g_wifi_manager->state() == deye_hal::WiFiManager::State::EmergencyAP) {
+            return send_plain_error(req, 400, g_wifi_manager->last_error());
         }
         vTaskDelay(pdMS_TO_TICKS(200));
     }
@@ -1043,6 +1060,10 @@ int deye_web::WebServer::start(deye::Store* store, deye_config::IConfigStore* co
 
 void deye_web::WebServer::broadcast_registers() {
     ws_broadcast_registers();
+}
+
+void deye_web::WebServer::set_credentials_saved_callback(std::function<void()> cb) {
+    g_credentials_saved_cb = std::move(cb);
 }
 
 void deye_web::WebServer::stop() {

@@ -50,10 +50,22 @@ public:
     // Возвращает true, если процесс подключения начат.
     bool connect_sta(const char* ssid, const char* password);
 
-    // Подключиться к домашней сети, сохраняя точку доступа включённой
-    // (режим AP+STA). Если подключение не удалось, AP остаётся активной
-    // и видна причина ошибки (раздел 7 AGENTS.md).
-    bool connect_sta_keep_ap(const char* ssid, const char* password);
+    // Подготовить новые данные Wi-Fi без записи в NVS (п.2 задания).
+    // Запись происходит только после получения IP (commit_credentials).
+    void set_pending_credentials(const char* ssid, const char* password);
+
+    // Сохранить ожидающие данные в NVS после успешного подключения.
+    bool commit_credentials();
+
+    // Начать/повторить подключение к домашней сети по сохранённым или
+    // ожидающим данным, не выключая точку доступа (режим APSTA).
+    bool connect_sta_with_saved();
+
+    // Прервать текущую попытку STA (не выключая AP).
+    void disconnect_sta();
+
+    // Погасить только точку доступа, оставив STA-интерфейс работающим.
+    bool stop_ap_only();
 
     // Статус для портала /api/ap.
     bool ap_active() const;
@@ -106,6 +118,8 @@ private:
     std::string ap_ssid_;
     std::string sta_ip_;
     std::string ap_ip_;
+    std::string pending_ssid_;
+    std::string pending_password_;
     std::string last_error_;
     uint32_t connection_failures_ = 0;
     int last_disconnect_reason_ = 0;

@@ -1209,7 +1209,7 @@ async function scanWifi() {
     const nets = (Array.isArray(list) ? list : []).filter(x => x && x.ssid).slice(0, 20);
     const ssid = await pickWifi(nets);
     if (ssid) { $('cfg_wifi_ssid').value = ssid; const f = $('formNetWifi'); if (f) markDirty(f); }
-  } catch (e) { toast('Сканирование недоступно', 'err'); }
+  } catch (e) { toast('Ошибка сканирования: ' + e.message, 'err'); }
   finally { if (btn) btn.disabled = false; }
 }
 async function saveDeviceConfig(ev) {
@@ -1233,9 +1233,13 @@ async function saveDeviceConfig(ev) {
   if (lpwEl && lpwEl.value) fd.set('logger_http_pass', lpwEl.value);
   fd.set('full_config', '1');
   try {
-    await postSave(new URLSearchParams(fd).toString());
-    setStatus('Сохранено. Плата перезагружается…');
-    waitBack();
+    const d = await postSave(new URLSearchParams(fd).toString());
+    if (d && d.restarting === false) {
+      setStatus('Подключено, адрес платы ' + (d.ip || '—'));
+    } else {
+      setStatus('Сохранено. Плата перезагружается…');
+      waitBack();
+    }
   } catch (e) { setStatus('Ошибка сохранения: ' + e.message); if (btn) btn.disabled = false; }
   updateSavebar();
 }
@@ -1604,6 +1608,17 @@ deyeClock();
     note.style.marginBottom = '14px';
     note.textContent = 'Ещё не сделано';
     tab.insertBefore(note, tab.firstChild);
+  });
+  // Поля на вкладке Wi-Fi, для которых в v3 ещё нет реализации (п.8).
+  ['cfg_static_ip', 'cfg_gateway', 'cfg_subnet', 'cfg_dns1', 'cfg_hostname'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.disabled = true;
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'Ещё не сделано';
+    const fg = el.closest('.fg');
+    if (fg) fg.appendChild(hint);
   });
 })();
 </script>
