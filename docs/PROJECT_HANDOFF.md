@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.21` опубликован как pre-release.
-**Version:** `v3.0.0-dev.21` (в `version.txt`; релиз собран workflow `release.yml` из тега).
-**Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7.
+**Branch:** `main`; `v3.0.0-dev.22` опубликован как pre-release.
+**Version:** `v3.0.0-dev.22` (в `version.txt`; релиз собран workflow `release.yml` из тега).
+**Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7 (баг таймеров исправлен в dev.22).
 **Целевая плата:** ESP32-S3 N16R8 Super Mini (16 МБ флеш, 8 МБ Octal PSRAM, профиль `n16r8`).
 
 ## Test Results
@@ -239,6 +239,14 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2027-01-01** — Опубликован `v3.0.0-dev.22` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #53120284378, success; коммит `b4028df`, тег `v3.0.0-dev.22`).
+  * **Stage 0 (по заданию агенту): исправлен критический баг таймеров Wi-Fi в dev.21.** `main/main.cpp` передавал в `WifiProvisioning` секунды (`now_sec`), а константы автомата — миллисекунды (60000, 30000, 60000). Результат: 60 с становились 16,7 ч, переподключение не работало.
+  * Исправление: везде передаём `now_ms32` (миллисекунды). Добавлены тесты `MainLoopIntegrationMsNotSec` (имитация main loop с шагом 250 мс) и `SecondsVsMillisecondsBugDoc` (документирует баг).
+  * `docs/decisions.md`: записано решение #12 (OTA/M5 делаем сейчас, до M3/M4) и #13 (фикс таймеров).
+  * CI: `python3 tools/ci/run_all.py` — 5/5; `check_rakes.py --selftest` — 22/22; Docker `espressif/idf:v5.3.2` `idf.py build` → `deye_hub_v3.bin` = `0x121360` (62% свободно в слоте 3 МБ).
+  * Релиз содержит ровно 6 ассетов: `deye-hub-v3-v3.0.0-dev.22-full.bin`, `bootloader.bin`, `partition-table.bin`, `USB_RECOVERY.zip`, `deye-hub-v3-v3.0.0-dev.22-src.tar.gz`, `FLASH_RU.md`.
+  * **Не проверено на железе:** прошивка, AP, Stage A портал, настройка Wi-Fi, автоматическое переподключение (теперь должно работать), аварийная AP, AP grace, сохранение пароля после IP.
 
 - **2027-01-01** — Опубликован `v3.0.0-dev.21` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #53116634144, success; коммит `17f80aa`, тег `v3.0.0-dev.21`).
   * `components/deye_core/wifi_provisioning.{hpp,cpp}`: чистый C++17 автомат настройки Wi-Fi (AGENTS.md §7) — состояния `NO_CREDENTIALS_AP`, `STA_CONNECTING`, `ONLINE`, `EMERGENCY_AP`, `AP_GRACE_AFTER_ONLINE`; константы 60/30/60 с; события `OnStaConnected`, `OnStaDisconnected`, `OnCredentialsSaved`, `OnNoCredentials`; 10 хост-тестов покрывают каждую строку таблицы и границы 59/61 с.
