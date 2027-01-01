@@ -29,6 +29,7 @@ def main():
         ("Secrets Check", str(ci_dir / "check_secrets.py")),
         ("Version Check", str(ci_dir / "check_version.py")),
         ("Rakes R1-R22 Check", str(ci_dir / "check_rakes.py")),
+        ("Portal API Contract", str(ci_dir / "test_portal_api.py")),
     ]
     
     failed_checks = []

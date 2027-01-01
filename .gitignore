@@ -86,3 +86,6 @@ desktop.ini
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Portal screenshot evidence (Stage A)
+!docs/features/screenshots/*.png

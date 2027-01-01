@@ -13,6 +13,22 @@ namespace deye_hal {
 
 namespace {
 constexpr const char* kTag = "wifi_manager";
+
+// Human-readable reason for STA connection failure (shown in the portal).
+const char* reason_text(int reason) {
+    switch (reason) {
+        case 201: return "Неверный пароль Wi-Fi";
+        case 202: return "Сеть не найдена";
+        case 204: return "Ошибка подключения к сети";
+        case 205: return "Ошибка авторизации (WPA/EAP)";
+        case 206: return "Сеть не поддерживает этот режим";
+        case 207: return "Таймаут подключения";
+        case 208: return "Связь с точкой доступа потеряна";
+        case 210: return "Сеть временно недоступна";
+        case 215: return "Неверный ключ / пароль";
+        default: return reason ? "Не удалось подключиться к Wi-Fi" : "Подключение прервано";
+    }
+}
 } // namespace
 
 WiFiManager::WiFiManager() {
@@ -196,6 +212,78 @@ bool WiFiManager::connect_sta(const char* ssid, const char* password) {
     return true;
 }
 
+bool WiFiManager::connect_sta_keep_ap(const char* ssid, const char* password) {
+    if (!ssid || ssid[0] == '\0') {
+        last_error_ = "Не указано имя сети Wi-Fi";
+        return false;
+    }
+    if (ap_ssid_.empty()) {
+        ap_ssid_ = generate_ap_ssid();
+    }
+
+    wifi_config_t ap_config = {};
+    std::strncpy(reinterpret_cast<char*>(ap_config.ap.ssid), ap_ssid_.c_str(),
+                 sizeof(ap_config.ap.ssid) - 1);
+    ap_config.ap.ssid_len = std::strlen(ap_ssid_.c_str());
+    ap_config.ap.channel = 1;
+    ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+    std::strncpy(reinterpret_cast<char*>(ap_config.ap.password),
+                 kProvisioningApPassword, sizeof(ap_config.ap.password) - 1);
+    ap_config.ap.max_connection = 4;
+    ap_config.ap.beacon_interval = 100;
+
+    wifi_config_t sta_config = {};
+    std::strncpy(reinterpret_cast<char*>(sta_config.sta.ssid), ssid,
+                 sizeof(sta_config.sta.ssid) - 1);
+    if (password && password[0] != '\0') {
+        std::strncpy(reinterpret_cast<char*>(sta_config.sta.password), password,
+                     sizeof(sta_config.sta.password) - 1);
+    }
+    sta_config.sta.threshold.authmode = WIFI_AUTH_OPEN;
+    sta_config.sta.pmf_cfg.capable = true;
+
+    // AP+STA: setup AP stays visible even if the home network rejects the password.
+    if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) {
+        last_error_ = "Не удалось переключить Wi-Fi в режим AP+STA";
+        return false;
+    }
+    if (esp_wifi_set_config(WIFI_IF_AP, &ap_config) != ESP_OK) {
+        last_error_ = "Не удалось настроить точку доступа";
+        return false;
+    }
+    if (esp_wifi_set_config(WIFI_IF_STA, &sta_config) != ESP_OK) {
+        last_error_ = "Не удалось настроить станцию Wi-Fi";
+        return false;
+    }
+    if (!save_sta_credentials(ssid, password ? password : "")) {
+        ESP_LOGE(kTag, "connect_sta_keep_ap: failed to store STA credentials in NVS");
+    }
+
+    last_error_.clear();
+    set_state(State::STA_CONNECTING);
+    if (esp_wifi_start() != ESP_OK) {
+        last_error_ = "Не удалось запустить Wi-Fi";
+        set_state(State::EmergencyAP);
+        return false;
+    }
+    if (esp_wifi_connect() != ESP_OK) {
+        last_error_ = "Не удалось начать подключение";
+        set_state(State::EmergencyAP);
+        return false;
+    }
+    ESP_LOGI(kTag, "connect_sta_keep_ap: connecting to SSID=%s (AP stays active)", ssid);
+    return true;
+}
+
+bool WiFiManager::ap_active() const {
+    return state_ == State::AP || state_ == State::EmergencyAP ||
+           state_ == State::APGraceAfterOnline;
+}
+
+const char* WiFiManager::ap_ip() const {
+    return ap_ip_.c_str();
+}
+
 void WiFiManager::stop() {
     if (state_ == State::Stopped) {
         return;
@@ -211,12 +299,26 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
                            int32_t event_id, void* event_data) {
     if (event_base == WIFI_EVENT) {
         switch (event_id) {
-            case WIFI_EVENT_AP_START:
+            case WIFI_EVENT_AP_START: {
                 ESP_LOGI(kTag, "event: AP started");
-                set_state(State::AP);
+                if (ap_netif_) {
+                    esp_netif_ip_info_t ip_info{};
+                    if (esp_netif_get_ip_info(ap_netif_, &ip_info) == ESP_OK) {
+                        char buf[16];
+                        esp_ip4addr_ntoa(&ip_info.ip, buf, sizeof(buf));
+                        ap_ip_ = buf;
+                    }
+                }
+                // Do not overwrite STA_CONNECTING / EmergencyAP states in AP+STA mode.
+                if (state_ == State::Starting || state_ == State::Unknown ||
+                    state_ == State::Stopped) {
+                    set_state(State::AP);
+                }
                 break;
+            }
             case WIFI_EVENT_AP_STOP:
                 ESP_LOGI(kTag, "event: AP stopped");
+                ap_ip_.clear();
                 break;
             case WIFI_EVENT_STA_START:
                 ESP_LOGI(kTag, "event: STA started");
@@ -231,11 +333,19 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
             case WIFI_EVENT_STA_DISCONNECTED: {
                 wifi_event_sta_disconnected_t* disc =
                     static_cast<wifi_event_sta_disconnected_t*>(event_data);
-                ESP_LOGW(kTag, "event: STA disconnected from SSID, reason=%d (AP stays off)",
-                         disc->reason);
-                if (state_ == State::STA_CONNECTING) {
-                    set_state(State::STA_FAILED);
-                } else if (state_ == State::STA_CONNECTED) {
+                ++connection_failures_;
+                last_disconnect_reason_ = disc->reason;
+                last_error_ = reason_text(disc->reason);
+                ESP_LOGW(kTag, "event: STA disconnected, reason=%d (%s)",
+                         disc->reason, last_error_.c_str());
+                wifi_mode_t mode = WIFI_MODE_NULL;
+                bool ap_running = (esp_wifi_get_mode(&mode) == ESP_OK) &&
+                                  ((mode & WIFI_MODE_AP) != 0);
+                if (state_ == State::STA_CONNECTING && ap_running) {
+                    // AP+STA mode: keep setup AP active and show the reason.
+                    set_state(State::EmergencyAP);
+                } else if (state_ == State::STA_CONNECTING ||
+                           state_ == State::STA_CONNECTED) {
                     set_state(State::STA_FAILED);
                 }
                 break;
@@ -246,9 +356,12 @@ void WiFiManager::on_event(void* /*arg*/, esp_event_base_t event_base,
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* ip_event = static_cast<ip_event_got_ip_t*>(event_data);
         char buf[16];
-esp_ip4addr_ntoa(&ip_event->ip_info.ip, buf, sizeof(buf));
-std::string ip(buf);
+        esp_ip4addr_ntoa(&ip_event->ip_info.ip, buf, sizeof(buf));
+        std::string ip(buf);
         sta_ip_ = ip;
+        connection_failures_ = 0;
+        last_disconnect_reason_ = 0;
+        last_error_.clear();
         ESP_LOGI(kTag, "event: STA got IP %s", ip.c_str());
         set_state(State::STA_CONNECTED);
     }

@@ -50,6 +50,19 @@ public:
     // Возвращает true, если процесс подключения начат.
     bool connect_sta(const char* ssid, const char* password);
 
+    // Подключиться к домашней сети, сохраняя точку доступа включённой
+    // (режим AP+STA). Если подключение не удалось, AP остаётся активной
+    // и видна причина ошибки (раздел 7 AGENTS.md).
+    bool connect_sta_keep_ap(const char* ssid, const char* password);
+
+    // Статус для портала /api/ap.
+    bool ap_active() const;
+    const char* ap_ip() const;
+    bool sta_connected() const { return state_ == State::STA_CONNECTED; }
+    uint32_t connection_failures() const { return connection_failures_; }
+    int last_disconnect_reason() const { return last_disconnect_reason_; }
+    const char* last_error() const { return last_error_.c_str(); }
+
     // Отключить Wi-Fi (стоп AP и STA).
     void stop();
 
@@ -92,6 +105,10 @@ private:
     State state_ = State::Unknown;
     std::string ap_ssid_;
     std::string sta_ip_;
+    std::string ap_ip_;
+    std::string last_error_;
+    uint32_t connection_failures_ = 0;
+    int last_disconnect_reason_ = 0;
     esp_netif_t* ap_netif_ = nullptr;
     esp_netif_t* sta_netif_ = nullptr;
     StateCallback state_cb_ = nullptr;

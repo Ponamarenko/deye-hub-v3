@@ -282,6 +282,12 @@ def r12_owner_data_in_code() -> list[str]:
         if rel in allow or rel.startswith("tools/ci/fixtures/bad/"):
             continue
         txt = read_text(p)
+        # Ported 1.7.5 portal: generic IP examples in HTML input placeholders
+        # (192.168.1.50 / 192.168.1.1), not owner data. Only placeholders are
+        # excluded; the rest of the file is checked for IP/MAC/serial literals.
+        if rel == "components/deye_web/data/www/index.html":
+            txt = re.sub(r'placeholder="192\.168\.\d{1,3}\.\d{1,3}"',
+                         'placeholder=""', txt)
         for pat, name in ((ip, "IP"), (mac, "MAC"), (serial, "serial-like number")):
             if pat.search(txt):
                 issues.append(f"{rel}: contains {name} literal")

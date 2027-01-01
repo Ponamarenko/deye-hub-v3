@@ -5,8 +5,8 @@ idf_component_register(
          "session.cpp"
     INCLUDE_DIRS "."
     REQUIRES deye_core deye_config deye_hal
-    PRIV_REQUIRES esp_http_server esp_timer esp_app_format esp_wifi esp_system esp_event
-    EMBED_FILES "data/www/index.html" "data/www/style.css" "data/www/app.js"
+    PRIV_REQUIRES esp_http_server esp_timer esp_app_format esp_wifi esp_system esp_event app_update esp_psram
+    EMBED_FILES "data/www/index.html"
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

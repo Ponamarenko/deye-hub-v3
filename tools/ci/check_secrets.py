@@ -49,7 +49,13 @@ def find_secrets(root_dir):
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
                     content = f.read()
-                    
+
+                # Ported 1.7.5 portal: generic IP examples in HTML input
+                # placeholders (192.168.1.50 / 192.168.1.1), not owner data.
+                if rel.endswith('components/deye_web/data/www/index.html'):
+                    content = re.sub(r'placeholder="192\.168\.\d{1,3}\.\d{1,3}"',
+                                     'placeholder=""', content)
+
                 for category, pattern in patterns.items():
                     matches = re.findall(pattern, content, re.IGNORECASE)
                     if matches:

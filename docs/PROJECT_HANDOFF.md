@@ -239,6 +239,16 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
+- **2026-01-01** — Этап A переноса портала 1.7.5 (решение владельца, D6 в `docs/decisions.md` §11; `docs/features/portal.md` с картой всех адресов портала).
+  * `components/deye_web/data/www/index.html`: портал из `Ponamarenko/deye-hub@v1.7.5-firmware` перенесён как есть; `app.js` и `style.css` удалены; добавлен минимальный блок отключения нереализованных разделов с подписью «Ещё не сделано».
+  * `components/deye_web/web_server.cpp`, `CMakeLists.txt`: обработчики `/status`, `/api/config`, `/scan`, `/save`, `/api/ap`, `/api/live`, `/api/history`, `/api/log` под поля портала 1.7.5; нет выдуманных значений; пароли не отдаются; `app_update`, `esp_psram` в `PRIV_REQUIRES`.
+  * `components/deye_hal/network/wifi_manager.{hpp,cpp}`: `connect_sta_keep_ap()` (режим AP+STA), при неверном пароле AP остаётся активной и сохраняется причина; `ap_active()`, `ap_ip()`, `connection_failures()`, `last_error()`.
+  * `tools/ci/check_secrets.py`, `check_rakes.py`: узкое исключение только для `placeholder` с примерами IP (`192.168.1.50`, `192.168.1.1`) в перенесённом портале; проверки не отключены.
+  * `tools/ci/test_portal_api.py`, `run_all.py`: тест контракта API (8 адресов этапа A, 76 проверок полей) — прошёл.
+  * Снимки экрана с тестовыми ответами: `docs/features/screenshots/portal-desktop.png` (1280×900) и `portal-mobile-390.png` (390×844).
+  * Проверено: `python3 tools/ci/run_all.py` — 5/5; `selftest.py` — 4/4; Docker `espressif/idf:v5.3.2` `idf.py build` → `deye_hub_v3.bin` = `0x120b70` (62% свободно в слоте 3 МБ).
+  * **Не проверено на железе:** прошивка, AP, настройка Wi-Fi, сценарий неверного пароля.
+
 - **2026-12-31** — Опубликован `v3.0.0-dev.17` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #52984471337, success; коммит `94bb411`, тег `v3.0.0-dev.17`).
   * `.github/workflows/release.yml`: YAML починен (встроенные multi-line Python-скрипты вынесены в `tools/ci/validate_full_bin.py`), `merge_bin` с `--flash_size 16MB` (было 4MB), размер слота читается из `partitions.csv`, добавлена проверка кода размера флеш в заголовке `full.bin` (должен быть 4 = 16 МБ), `FLASH_RU.md` генерируется с 16 МБ.
   * `tools/ci/validate_full_bin.py`: новый скрипт валидации образа (D11.8.2, D11.8.3).
