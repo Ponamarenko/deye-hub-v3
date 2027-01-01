@@ -37,6 +37,9 @@ public:
                      const std::vector<uint8_t>& response);
     void load_default_scenarios();
     void run_scenario(const std::string& name);
+
+    // Generate metrics table for docs/sim-metrics.md
+    void generate_metrics_table(const std::string& output_path) const;
     
     // Statistics
     uint32_t get_frames_received() const;

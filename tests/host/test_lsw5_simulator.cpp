@@ -2,6 +2,7 @@
 #include <memory>
 #include <chrono>
 #include <thread>
+#include <fstream>
 #include "../../sim/lsw5_simulator.hpp"
 
 using namespace deye;
@@ -213,4 +214,54 @@ TEST_F(Lsw5SimulatorTest, NonExistentScenario) {
     
     // Should not crash, but might log an error
     EXPECT_TRUE(true);  // If we get here, no crash occurred
+}
+
+TEST_F(Lsw5SimulatorTest, ExtendedScenariosLoaded) {
+    simulator_->load_default_scenarios();
+    
+    auto scenarios = simulator_->get_scenarios();
+    
+    // Check all required scenario types are present (AGENTS.md M2)
+    std::vector<std::string> required = {
+        "status_query", "register_read",
+        "fast_1", "fast_2", "fast_3",
+        "slow",
+        "stale_seq",
+        "backlog_1", "backlog_2",
+        "silent",
+        "truncated",
+        "no_seq_echo"
+    };
+    
+    for (const auto& req : required) {
+        bool found = false;
+        for (const auto& s : scenarios) {
+            if (s == req) { found = true; break; }
+        }
+        EXPECT_TRUE(found) << "Missing required scenario: " << req;
+    }
+}
+
+TEST_F(Lsw5SimulatorTest, GenerateMetricsTable) {
+    simulator_->load_default_scenarios();
+    
+    // Use absolute path from test working directory
+    std::string output = "sim-metrics.md";
+    simulator_->generate_metrics_table(output);
+    
+    // Verify file was created
+    std::ifstream in(output);
+    EXPECT_TRUE(in.good()) << "Metrics file not created";
+    
+    std::string content((std::istreambuf_iterator<char>(in)),
+                        std::istreambuf_iterator<char>());
+    EXPECT_TRUE(content.find("Simulator Metrics") != std::string::npos);
+    EXPECT_TRUE(content.find("fast_1") != std::string::npos);
+    EXPECT_TRUE(content.find("stale_seq") != std::string::npos);
+    EXPECT_TRUE(content.find("silent") != std::string::npos);
+    EXPECT_TRUE(content.find("truncated") != std::string::npos);
+    EXPECT_TRUE(content.find("no_seq_echo") != std::string::npos);
+    
+    // Clean up
+    std::remove(output.c_str());
 }

@@ -16,7 +16,9 @@ idf_component_register(
         "transport/tcp_transport.cpp"
         "protocol/v5.cpp"
         "modbus/modbus.cpp"
+        "ota_verifier.cpp"
     INCLUDE_DIRS "." "modbus" "transport"
+    REQUIRES mbedtls
 )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)

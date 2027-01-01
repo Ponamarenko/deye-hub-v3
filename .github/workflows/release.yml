@@ -81,38 +81,71 @@ jobs:
         git archive --format=tar.gz --prefix="deye-hub-v3-${VERSION}/" HEAD \
           -o "release/deye-hub-v3-${VERSION}-src.tar.gz"
 
-    - name: Build ESP32-S3 firmware and assemble release assets
+    - name: Build ESP32-S3 main firmware and emergency firmware
       env:
         VERSION: ${{ needs.validate-tag.outputs.version }}
       run: |
+        # Build main firmware (full: deye_core + inverter polling)
         docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
+          idf.py fullclean >/dev/null 2>&1
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
-          echo "=== idf.py size ==="
+          echo "=== Main firmware size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
-
-          # Copy build outputs into release/ (unversioned intermediate files;
-          # they ship only inside USB_RECOVERY.zip, not as separate assets).
-          cp build/deye_hub_v3.bin release/app.bin
-          cp build/bootloader/bootloader.bin release/bootloader.bin
-          cp build/partition_table/partition-table.bin release/partition-table.bin
-          cp build/ota_data_initial.bin release/ota_data_initial.bin
-          # Full merged image at 0x0: bootloader + partition-table + app.
-          # Flash size from sdkconfig.defaults: 16 MB for N16R8.
-          python -m esptool --chip esp32s3 merge_bin -o "release/deye-hub-v3-${VERSION}-full.bin" \
-            --flash_mode dio --flash_freq 40m --flash_size 16MB \
-            0x0 build/bootloader/bootloader.bin \
-            0x8000 build/partition_table/partition-table.bin \
-            0xf000 build/ota_data_initial.bin \
-            0x20000 build/deye_hub_v3.bin
-          # app.bin (unversioned, intermediate; ships inside USB_RECOVERY.zip only).
-          cp build/deye_hub_v3.bin release/app.bin
-          # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
-          # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
-          python3 tools/ci/validate_full_bin.py
         '
+
+        # Build emergency firmware (factory partition at 0x20000) - minimal: Wi-Fi only, no inverter polling
+        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+          set -e
+          . /opt/esp/idf/export.sh
+          idf.py set-target esp32s3 >/dev/null 2>&1
+          idf.py fullclean >/dev/null 2>&1
+          # Temporarily swap main.cpp with emergency version
+          cp main/main.cpp main/main.cpp.backup
+          cp main/main_emergency.cpp main/main.cpp
+          idf.py build >/project/build/emergency_build.log 2>&1 || { cat /project/build/emergency_build.log; exit 1; }
+          # Restore main.cpp
+          mv main/main.cpp.backup main/main.cpp
+          # Copy emergency firmware binary
+          cp build/deye_hub_v3.bin /project/build/deye_hub_v3_emergency.bin
+          echo "=== Emergency firmware size ==="
+          idf.py size
+        '
+
+        # Compare main and emergency binaries - fail if identical (D11.8.1)
+        MAIN_BIN="build/deye_hub_v3.bin"
+        EMERGENCY_BIN="build/deye_hub_v3_emergency.bin"
+        if cmp -s "$MAIN_BIN" "$EMERGENCY_BIN"; then
+          echo "ERROR: Main and emergency firmware binaries are identical!"
+          echo "This indicates a build configuration error."
+          exit 1
+        fi
+        echo "Main and emergency binaries are different (OK)."
+
+        # Copy build outputs into release/ (unversioned intermediate files;
+        # they ship only inside USB_RECOVERY.zip, not as separate assets).
+        cp build/deye_hub_v3.bin release/app.bin
+        cp build/deye_hub_v3_emergency.bin release/emergency.bin
+        cp build/bootloader/bootloader.bin release/bootloader.bin
+        cp build/partition_table/partition-table.bin release/partition-table.bin
+        cp build/ota_data_initial.bin release/ota_data_initial.bin
+        # Full merged image at 0x0: bootloader + partition-table + ota_data + factory (emergency) + ota_0 (app).
+        # Flash size from sdkconfig.defaults: 16 MB for N16R8.
+        # Partition layout: factory@0x20000, ota_0@0x220000, ota_1@0x520000
+        python -m esptool --chip esp32s3 merge_bin -o "release/deye-hub-v3-${VERSION}-full.bin" \
+          --flash_mode dio --flash_freq 40m --flash_size 16MB \
+          0x0 build/bootloader/bootloader.bin \
+          0x8000 build/partition_table/partition-table.bin \
+          0xf000 build/ota_data_initial.bin \
+          0x20000 build/deye_hub_v3_emergency.bin \
+          0x220000 build/deye_hub_v3.bin
+        # app.bin (unversioned, intermediate; ships inside USB_RECOVERY.zip only).
+        cp build/deye_hub_v3.bin release/app.bin
+        # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
+        # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
+        python3 tools/ci/validate_full_bin.py
 
         # USB_RECOVERY.zip на хосте: файлы из release/ уже смонтированы из Docker.
         mkdir -p usb_recovery/USB_RECOVERY
@@ -124,7 +157,8 @@ jobs:
         bootloader.bin    0x0
         partition-table.bin    0x8000
         ota_data_initial.bin    0xf000
-        app.bin    0x20000
+        emergency.bin    0x20000
+        app.bin    0x220000
         EOF
         python3 tools/ci/make_usb_recovery.py
 
@@ -175,17 +209,29 @@ jobs:
         lines.append("Прошивка предварительная (pre-release), приёмка на железе не выполнена.")
         lines.append("Установку на плату выполняет владелец вручную через Flash Download Tool по USB.")
         lines.append("")
-        lines.append("## Параметры прошивки (из partitions.csv)")
+        lines.append("## Параметры прошивки (из partitions.csv и sdkconfig.defaults)")
         lines.append("")
         lines.append("Чип: ESP32-S3, режим записи: DIO, частота: 40 МГц, размер флеш: 16 МБ.")
         lines.append("Эти значения берутся из `sdkconfig.defaults` и не меняются вручную.")
+        lines.append("Для первых образов — DIO и 40 МГц; переход на QIO/80 МГц только после проверки на плате.")
+        lines.append("")
+        lines.append("## Таблица разделов (Stage 1: OTA + аварийная прошивка)")
+        lines.append("")
+        lines.append("| Раздел | Тип | Подтип | Адрес | Размер |")
+        lines.append("|--------|-----|--------|-------|--------|")
+        for r in rows:
+            lines.append(f"| {r['name']} | {r['type']} | {r['subtype']} | {addr_str(r['offset'])} | {size_str(r['size'])} |")
+        lines.append("")
+        lines.append("> **Важно:** аварийная прошивка находится в разделе `factory` (адрес `0x20000`, 2 МБ).")
+        lines.append("> Основная прошивка загружается в `ota_0` (адрес `0x220000`, 3 МБ) или `ota_1` (адрес `0x520000`, 3 МБ).")
+        lines.append("> Выбор активного раздела управляется `otadata` (адрес `0xF000`).")
         lines.append("")
         lines.append("## Ассеты релиза (ровно 6 файлов)")
         lines.append("")
         lines.append("1. `deye-hub-v3-" + version + "-full.bin` — полный образ, адрес `0x0`")
         lines.append("2. `bootloader.bin` — адрес `0x0`")
         lines.append("3. `partition-table.bin` — адрес `0x8000`")
-        lines.append("4. `USB_RECOVERY.zip` — `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `app.bin`, `ADDRESSES.txt`")
+        lines.append("4. `USB_RECOVERY.zip` — `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `emergency.bin`, `app.bin`, `ADDRESSES.txt`")
         lines.append("5. `deye-hub-v3-" + version + "-src.tar.gz` — исходники")
         lines.append("6. `FLASH_RU.md` — эта инструкция")
         lines.append("")
@@ -234,7 +280,7 @@ jobs:
         lines.append("")
         lines.append("## Способ 2 (отдельные образы, для восстановления)")
         lines.append("")
-        lines.append("Файлы из `USB_RECOVERY.zip` прошиваются по адресам из `ADDRESSES.txt` (generate из `partitions.csv`):")
+        lines.append("Файлы из `USB_RECOVERY.zip` прошиваются по адресам из `ADDRESSES.txt` (генерируется из `partitions.csv`):")
         lines.append("")
         for r in rows:
             if r["type"] == "app":
@@ -249,14 +295,15 @@ jobs:
         lines.append("## Если что-то пошло не так")
         lines.append("")
         lines.append("- Повторите BOOT+RESET и перепрошейте.")
-        lines.append("- Вернитесь на 1.7.5: релиз `v1.7.5-firmware`, его `USB_RECOVERY.zip`, перед заливкой нажмите ERASE.")
+        lines.append("- Вернитесь на предыдущий релиз v3: его `USB_RECOVERY.zip`, перед заливкой нажмите ERASE.")
         lines.append("- Нет сети `DeyeHub-XXXX` — перезагрузите плату и подождите минуту.")
         lines.append("")
         lines.append("## Ограничения этой сборки")
         lines.append("")
-        lines.append("- Веб-интерфейс на порту 80. Порт 8765 не используется.")
+        lines.append("- Веб-интерфейс на порту 80.")
         lines.append("- Запись в инвертор, MQTT, Home Assistant, BLE, RS485 и история на плате не реализованы.")
-        lines.append("- OTA-страница отсутствует. Образ не проверен на железе.")
+        lines.append("- Аварийная прошивка: удержание BOOT 10 с или кнопка в веб-интерфейсе.")
+        lines.append("- Образ не проверен на железе.")
         lines.append("")
         lines.append("## Контрольные суммы SHA-256")
         lines.append("")

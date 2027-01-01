@@ -60,4 +60,8 @@ bool TransportBudget::is_within_budget(uint32_t bytes, uint32_t requests) const 
     return (bytes <= remaining_bytes) && (requests <= remaining_requests);
 }
 
+void TransportBudget::tick(uint64_t now_ms) {
+    check_and_reset_usage(now_ms);
+}
+
 } // namespace deye

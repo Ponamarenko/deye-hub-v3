@@ -48,6 +48,9 @@ public:
     double get_bytes_usage_percentage() const;
     double get_requests_usage_percentage() const;
 
+    // Called periodically to reset time-window based limits (per-minute, per-hour, per-day)
+    void tick(uint64_t now_ms);
+
 private:
     Limits limits_;
     Usage usage_;

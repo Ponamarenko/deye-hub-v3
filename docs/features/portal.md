@@ -33,6 +33,10 @@
 | `/ota/status` | GET | `running_name`, `running_label`, `next_name`, `next_label`, `fw_version`, `free_sketch_kb`, `can_switch` | не включать (M5) |
 | `/ota` | POST | загрузка образа | не включать (M5) |
 | `/ota/switch` | POST | переключение слота | не включать (M5) |
+| `/api/system/ota` | POST | загрузка OTA образа (подписанный, проверка целевого устройства) | M5 |
+| `/api/system/ota-status` | GET | статус OTA: `running_name`, `running_label`, `next_name`, `next_label`, `fw_version`, `can_switch` | M5 |
+| `/api/system/ota/switch` | POST | переключение OTA слота и перезагрузка | M5 |
+| `/api/system/emergency` | POST | переключение на аварийную прошивку (factory) | M5 |
 | `/reboot` | GET | перезагрузка платы | позже |
 
 ## Этап A — что реализуется

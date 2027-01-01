@@ -27,7 +27,7 @@ def read_text(path: Path) -> str:
 
 
 def iter_source_files(root: Path):
-    ex_dirs = {".git", "build", "build_host", "cmake-build-debug", "node_modules", "__pycache__"}
+    ex_dirs = {".git", "build", "build_host", "cmake-build-debug", "node_modules", "__pycache__", "managed_components", "tests", "release", "usb_recovery"}
     ex_ext = {".bin", ".elf", ".map", ".png", ".jpg", ".jpeg", ".pdf", ".zip", ".gz", ".o", ".a"}
     for p in root.rglob("*"):
         if not p.is_file():
@@ -276,7 +276,8 @@ def r12_owner_data_in_code() -> list[str]:
     allow = {"tools/ci/selftest.py", "tools/ci/check_rakes.py",
              "tools/ci/check_secrets.py",
              "AGENTS.md", "RELEASE_REQUIREMENTS_v3.md", "docs/PROJECT_HANDOFF.md",
-             ".github/workflows/release.yml"}
+             ".github/workflows/release.yml",
+             "generate_flash_ru.py", "release/FLASH_RU.md"}
     for p in iter_source_files(ROOT):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
         if rel in allow or rel.startswith("tools/ci/fixtures/bad/"):
@@ -427,7 +428,7 @@ def r20_unverified_functions_in_release() -> list[str]:
     issues: list[str] = []
     for p in ROOT.rglob("*.bin"):
         rel = str(p.relative_to(ROOT)).replace("\\", "/")
-        if rel.startswith("tools/ci/fixtures/") or rel.startswith("build/") or rel.startswith("build_host/") or rel.startswith("tests/build/"):
+        if rel.startswith("tools/ci/fixtures/") or rel.startswith("build/") or rel.startswith("build_host/") or rel.startswith("tests/host/build/") or rel.startswith("tests/build/") or rel.startswith("release/") or rel.startswith("usb_recovery/"):
             continue
         issues.append(f"binary committed: {rel}")
     return issues

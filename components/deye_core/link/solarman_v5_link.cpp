@@ -50,8 +50,14 @@ void SolarmanV5Link::disconnect() {
     fsm_.handle_event(LinkEvent::Disconnect, ctx);
 }
 
-void SolarmanV5Link::tick(uint64_t /*now_ms*/) {
-    // FSM-driven periodic processing
+void SolarmanV5Link::tick(uint64_t now_ms) {
+    // Drive the link FSM state machine (Cooldown -> Reconnect -> Connecting)
+    fsm_.tick(now_ms);
+
+    // Refresh transport budget (time-window based limits: per-minute, per-hour, per-day)
+    if (budget_) {
+        budget_->tick(now_ms);
+    }
 }
 
 bool SolarmanV5Link::send_frame(const uint8_t* data, size_t len) {

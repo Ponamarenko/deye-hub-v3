@@ -12,6 +12,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 
@@ -28,6 +29,7 @@
 #include "network/wifi_manager.hpp"
 #include "web_server.hpp"
 #include "session.hpp"
+#include "led_controller.hpp"
 
 namespace {
 
@@ -40,6 +42,7 @@ constexpr const char* kNsLoggerPort = "logger.port";
 // BOOT button: hold for 5 seconds to reset Wi-Fi and web password settings.
 constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
 constexpr uint32_t kBootHoldMs = 5000;
+constexpr uint32_t kBootEmergencyMs = 10000;
 
 // Main loop tick interval (ms): fine enough to react to Wi-Fi events quickly.
 constexpr uint32_t kTickMs = 250;
@@ -82,6 +85,13 @@ extern "C" void app_main(void) {
     if (!config_store.init()) {
         ESP_LOGE(kTag, "failed to init NVS config store");
     }
+
+    // LED controller (shared component using Espressif led_strip).
+    deye_hal::LedController led;
+    if (!led.init(config_store)) {
+        ESP_LOGE(kTag, "LED init failed");
+    }
+    led.set_state(deye_hal::LedState::MAIN_NO_WIFI); // Start in main no-WiFi state
 
     // Core objects.
     deye::Store store;
@@ -212,6 +222,16 @@ extern "C" void app_main(void) {
 
         apply_wifi_command(provisioning.tick(now_ms32));
 
+        // Update LED based on Wi-Fi state and firmware type.
+        if (wifi_manager.sta_connected()) {
+            led.set_state(deye_hal::LedState::MAIN_OK); // green solid
+        } else if (wifi_manager.ap_active()) {
+            led.set_state(deye_hal::LedState::MAIN_NO_WIFI); // green blink
+        }
+
+        // Update LED blink state.
+        led.tick(now_ms32);
+
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
         // 10 seconds after boot triggers emergency firmware switch (action on release).
         int boot_level = gpio_get_level(kBootGpio);
@@ -223,10 +243,23 @@ extern "C" void app_main(void) {
         } else {
             if (boot_pressed) {
                 uint64_t held_ms = now_ms - boot_press_start_ms;
-                if (held_ms >= 10000) {  // 10 seconds -> emergency firmware switch
+                if (held_ms >= kBootEmergencyMs) {  // 10 seconds -> emergency firmware switch
                     ESP_LOGW(kTag, "BOOT held %llums: switching to emergency firmware",
                              held_ms);
-                    // TODO: trigger emergency firmware switch
+                    // Switch to emergency firmware by setting otadata to factory
+                    const esp_partition_t* factory = esp_partition_find_first(
+                        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+                    if (factory) {
+                        esp_err_t err = esp_ota_set_boot_partition(factory);
+                        if (err == ESP_OK) {
+                            ESP_LOGI(kTag, "Set boot partition to factory (emergency), restarting...");
+                            esp_restart();
+                        } else {
+                            ESP_LOGE(kTag, "Failed to set boot partition: %s", esp_err_to_name(err));
+                        }
+                    } else {
+                        ESP_LOGE(kTag, "Factory partition not found");
+                    }
                 } else if (held_ms >= kBootHoldMs) {  // 5 seconds -> reset settings
                     ESP_LOGW(kTag, "BOOT held %llums: resetting Wi-Fi and web password",
                              held_ms);

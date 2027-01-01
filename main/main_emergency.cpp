@@ -12,7 +12,6 @@
 #include <string>
 
 #include "driver/gpio.h"
-#include "driver/rmt_tx.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
@@ -32,6 +31,7 @@
 #include "wifi_provisioning.hpp"
 #include "web_server.hpp"
 #include "session.hpp"
+#include "led_controller.hpp"
 
 namespace {
 
@@ -49,130 +49,6 @@ constexpr uint32_t kBootEmergencyMs = 10000;
 
 // Main loop tick interval (ms).
 constexpr uint32_t kTickMs = 250;
-
-// LED (WS2812 on GPIO48 by default, configurable via NVS)
-constexpr gpio_num_t kDefaultLedGpio = GPIO_NUM_48;
-constexpr const char* kNsLedGpio = "led.gpio";
-
-enum class LedState {
-    MAIN_OK,           // green solid
-    MAIN_NO_WIFI,      // green blink
-    EMERGENCY_OK,      // blue solid
-    EMERGENCY_NO_WIFI, // blue blink
-    UPDATING           // yellow blink
-};
-
-struct LedColor {
-    uint8_t r, g, b;
-};
-
-constexpr LedColor GREEN = {0, 32, 0};   // low brightness
-constexpr LedColor BLUE = {0, 0, 32};
-constexpr LedColor YELLOW = {32, 32, 0};
-constexpr LedColor OFF = {0, 0, 0};
-
-class LedController {
-public:
-    LedController() : channel_(nullptr), gpio_(kDefaultLedGpio), state_(LedState::MAIN_NO_WIFI), blink_on_(false) {}
-
-    ~LedController() {
-        if (channel_) {
-            rmt_del_channel(channel_);
-        }
-    }
-
-    bool init(gpio_num_t gpio) {
-        gpio_ = gpio;
-        rmt_tx_channel_config_t tx_config = {};
-        tx_config.clk_src = RMT_CLK_SRC_DEFAULT;
-        tx_config.gpio_num = gpio_;
-        tx_config.mem_block_symbols = 64;
-        tx_config.resolution_hz = 10 * 1000 * 1000; // 10 MHz
-        tx_config.trans_queue_depth = 4;
-        esp_err_t err = rmt_new_tx_channel(&tx_config, &channel_);
-        if (err != ESP_OK) {
-            ESP_LOGE(kTag, "rmt_new_tx_channel failed: %s", esp_err_to_name(err));
-            return false;
-        }
-        err = rmt_enable(channel_);
-        if (err != ESP_OK) {
-            ESP_LOGE(kTag, "rmt_enable failed: %s", esp_err_to_name(err));
-            return false;
-        }
-        ESP_LOGI(kTag, "LED initialized on GPIO %d", gpio_);
-        return true;
-    }
-
-    void set_state(LedState s) {
-        state_ = s;
-    }
-
-    void tick(uint32_t now_ms) {
-        static uint32_t last_blink = 0;
-        if (now_ms - last_blink >= 500) { // 500 ms blink period
-            last_blink = now_ms;
-            blink_on_ = !blink_on_;
-            update_led();
-        }
-    }
-
-private:
-    void update_led() {
-        LedColor color = OFF;
-        bool on = true;
-
-        switch (state_) {
-            case LedState::MAIN_OK:
-                color = GREEN;
-                on = true;
-                break;
-            case LedState::MAIN_NO_WIFI:
-                color = blink_on_ ? GREEN : OFF;
-                break;
-            case LedState::EMERGENCY_OK:
-                color = BLUE;
-                on = true;
-                break;
-            case LedState::EMERGENCY_NO_WIFI:
-                color = blink_on_ ? BLUE : OFF;
-                break;
-            case LedState::UPDATING:
-                color = blink_on_ ? YELLOW : OFF;
-                break;
-        }
-
-        if (!channel_) return;
-
-        // WS2812 timing: T0H=0.35us, T0L=0.9us, T1H=0.9us, T1L=0.35us (at 10 MHz: 3.5/9/9/3.5 ticks)
-        // Use 8 ticks for 0, 16 ticks for 1 (simplified, works with 10 MHz)
-        rmt_symbol_word_t symbols[24];
-        uint8_t grb[3] = {color.g, color.r, color.b};
-        int idx = 0;
-        for (int i = 0; i < 3; ++i) {
-            for (int b = 7; b >= 0; --b) {
-                if (grb[i] & (1 << b)) {
-                    symbols[idx++] = (rmt_symbol_word_t){{16, 1, 0, 0}}; // 1
-                } else {
-                    symbols[idx++] = (rmt_symbol_word_t){{8, 1, 0, 0}};  // 0
-                }
-            }
-        }
-        // Reset pulse (50 us low) - add extra symbols
-        symbols[idx++] = (rmt_symbol_word_t){{0, 1, 500, 0}};
-
-        rmt_transmit_config_t tx_config = {};
-        tx_config.loop_count = 0;
-        esp_err_t err = rmt_transmit(channel_, nullptr, symbols, sizeof(rmt_symbol_word_t) * idx, &tx_config);
-        if (err != ESP_OK) {
-            ESP_LOGW(kTag, "rmt_transmit failed: %s", esp_err_to_name(err));
-        }
-    }
-
-    rmt_channel_handle_t channel_;
-    gpio_num_t gpio_;
-    LedState state_;
-    bool blink_on_;
-};
 
 } // namespace
 
@@ -196,20 +72,12 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "failed to init NVS config store");
     }
 
-    // Read LED GPIO from NVS (default GPIO48).
-    int led_gpio = kDefaultLedGpio;
-    std::string led_gpio_str;
-    if (config_store.get(kNsLedGpio, led_gpio_str)) {
-        int val = std::atoi(led_gpio_str.c_str());
-        if (val >= 0 && val < 48) led_gpio = val;
-    }
-
-    // LED controller.
-    LedController led;
-    if (!led.init(static_cast<gpio_num_t>(led_gpio))) {
+    // LED controller (shared component using Espressif led_strip).
+    deye_hal::LedController led;
+    if (!led.init(config_store)) {
         ESP_LOGE(kTag, "LED init failed");
     }
-    led.set_state(LedState::EMERGENCY_NO_WIFI); // Start in emergency no-WiFi state
+    led.set_state(deye_hal::LedState::EMERGENCY_NO_WIFI); // Start in emergency no-WiFi state
 
     // Core objects (minimal: no scheduler, no link, no inverter polling).
     deye::Store store;
@@ -298,10 +166,13 @@ extern "C" void app_main(void) {
 
         // Update LED based on Wi-Fi state and firmware type.
         if (wifi_manager.sta_connected()) {
-            led.set_state(LedState::EMERGENCY_OK); // blue solid
+            led.set_state(deye_hal::LedState::EMERGENCY_OK); // blue solid
         } else if (wifi_manager.ap_active()) {
-            led.set_state(LedState::EMERGENCY_NO_WIFI); // blue blink
+            led.set_state(deye_hal::LedState::EMERGENCY_NO_WIFI); // blue blink
         }
+
+        // Update LED blink state.
+        led.tick(now_ms32);
 
         // BOOT button hold detection.
         int boot_level = gpio_get_level(kBootGpio);

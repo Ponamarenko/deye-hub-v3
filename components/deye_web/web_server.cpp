@@ -876,6 +876,81 @@ esp_err_t on_portal_api_log(httpd_req_t* req) {
     return send_json(req, "{\"lines\":[]}");
 }
 
+// -------- OTA / System Maintenance ---------------------------------------
+
+// GET /api/system/ota-status — OTA status for maintenance page.
+esp_err_t on_api_system_ota_status(httpd_req_t* req) {
+    if (password_configured() && !session_valid(req)) {
+        return send_error(req, 401, "unauthorized");
+    }
+
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+
+    std::string json = "{";
+    json += "\"running_label\":\"" + escape_json(running ? running->label : "?") + "\",";
+    json += "\"running_name\":\"" + escape_json(running ? running->label : "?") + "\",";
+    json += "\"next_label\":\"" + escape_json(next ? next->label : "?") + "\",";
+    json += "\"next_name\":\"" + escape_json(next ? next->label : "?") + "\",";
+    json += "\"can_switch\":" + std::string(next ? "true" : "false") + ",";
+    json += "\"free_sketch_kb\":" + std::to_string(esp_get_free_heap_size() / 1024);
+    json += "}";
+    return send_json(req, json.c_str());
+}
+
+// POST /api/system/ota — Upload and verify OTA image (multipart/form-data with file).
+// Requires password authentication.
+esp_err_t on_api_system_ota(httpd_req_t* req) {
+    if (password_configured() && !session_valid(req)) {
+        return send_error(req, 401, "unauthorized");
+    }
+
+    // For simplicity, we accept raw binary upload (Content-Type: application/octet-stream)
+    // or multipart/form-data. Here we handle raw binary.
+    // The image should be a signed OTA image with manifest.
+
+    // Read the entire body (bounded by max OTA size ~ 3MB)
+    std::string body;
+    if (!read_body(req, body, 4 * 1024 * 1024)) {
+        return send_error(req, 400, "Failed to read OTA image");
+    }
+
+    // TODO: Parse multipart/form-data or raw binary
+    // For now, return not implemented
+    return send_error(req, 501, "OTA upload not yet implemented");
+}
+
+// POST /api/system/emergency — Switch to emergency firmware (factory partition).
+// Requires password authentication.
+esp_err_t on_api_system_emergency(httpd_req_t* req) {
+    if (password_configured() && !session_valid(req)) {
+        return send_error(req, 401, "unauthorized");
+    }
+
+    std::string body;
+    read_body(req, body, 256); // May contain {"confirm":true}
+
+    // Find factory partition
+    const esp_partition_t* factory = esp_partition_find_first(
+        ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+    if (!factory) {
+        return send_error(req, 500, "Factory partition not found");
+    }
+
+    // Set boot partition to factory
+    esp_err_t err = esp_ota_set_boot_partition(factory);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to set boot partition to factory: %s", esp_err_to_name(err));
+        return send_error(req, 500, "Failed to switch to emergency firmware");
+    }
+
+    ESP_LOGW(kTag, "Emergency firmware switch requested via API, restarting...");
+    // Give time for response to be sent
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+    return ESP_OK; // Never reached
+}
+
 // -------- WebSocket ------------------------------------------------------
 
 void track_ws_client(int fd, bool connected) {
@@ -1037,6 +1112,10 @@ int deye_web::WebServer::start(deye::Store* store, deye_config::IConfigStore* co
         make_uri("/api/wifi/status", HTTP_GET, on_api_wifi_status),
         make_uri("/api/wifi/station", HTTP_POST, on_api_wifi_station),
         make_uri("/api/wifi/ap", HTTP_GET, on_api_wifi_ap),
+        // System maintenance endpoints (Stage 1: OTA, emergency switch)
+        make_uri("/api/system/ota-status", HTTP_GET, on_api_system_ota_status),
+        make_uri("/api/system/ota", HTTP_POST, on_api_system_ota),
+        make_uri("/api/system/emergency", HTTP_POST, on_api_system_emergency),
     };
 
     for (const auto& h : handlers) {

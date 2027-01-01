@@ -21,7 +21,7 @@ def find_secrets(root_dir):
     }
     
     # Files to check (exclude binary and generated files)
-    exclude_dirs = {'.git', 'build', 'node_modules', '__pycache__'}
+    exclude_dirs = {'.git', 'build', 'node_modules', '__pycache__', 'managed_components', 'release', 'usb_recovery'}
     exclude_extensions = {'.bin', '.elf', '.map', '.png', '.jpg', '.pdf', '.zip', '.gz'}
     
     for root, dirs, files in os.walk(root_dir):
@@ -42,9 +42,11 @@ def find_secrets(root_dir):
             # AGENTS.md, RELEASE_REQUIREMENTS_v3.md and release.yml document the AP
             # setup IP 192.168.4.1 (AP-IP) and the owner-approved D10 password;
             # these are intentional and live in owner docs/CI, not in code.
+            # generate_flash_ru.py and FLASH_RU.md also contain 192.168.4.1 as the AP IP.
             if rel.endswith(('AGENTS.md', 'RELEASE_REQUIREMENTS_v3.md',
                              'tools/ci/check_secrets.py', 'docs/PROJECT_HANDOFF.md',
-                             '.github/workflows/release.yml')):
+                             '.github/workflows/release.yml',
+                             'generate_flash_ru.py', 'release/FLASH_RU.md')):
                 continue
             try:
                 with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:

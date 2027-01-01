@@ -742,6 +742,9 @@
             <button class="btn btn-danger btn-sm" id="ota-switch" onclick="switchSlot()" disabled>Загрузиться с другого раздела</button>
             <button class="btn btn-sec btn-sm" onclick="rebootDevice()">Перезагрузить плату</button>
           </div>
+          <div class="actions" style="margin-top:10px">
+            <button class="btn btn-danger btn-sm" onclick="switchToEmergency()">Аварийная прошивка</button>
+          </div>
         </div>
 
       </div>
@@ -1500,7 +1503,7 @@ function copyLog() {
 /* ---- OTA / system ---- */
 async function loadOta() {
   try {
-    otaData = await get('/ota/status');
+    otaData = await get('/api/system/ota-status');
     setText('ota-running', otaData.running_name + ' (' + otaData.running_label + ')');
     setText('ota-next', otaData.next_name + ' (' + otaData.next_label + ')');
     setText('ota-ver', otaData.fw_version || '—');
@@ -1516,7 +1519,7 @@ function uploadOta() {
   if (wrap) wrap.style.display = 'block'; if (bar) bar.style.width = '0%';
   setText('ota-status-line', 'Подготовка OTA…');
   const fd = new FormData(); fd.append('firmware', file, file.name);
-  const xhr = new XMLHttpRequest(); xhr.open('POST', '/ota');
+  const xhr = new XMLHttpRequest(); xhr.open('POST', '/api/system/ota');
   xhr.upload.onprogress = e => {
     if (e.lengthComputable) { const p = Math.round(e.loaded * 100 / e.total); if (bar) bar.style.width = p + '%'; setText('ota-status-line', 'Передано ' + p + '%'); }
   };
@@ -1530,7 +1533,12 @@ function uploadOta() {
 async function switchSlot() {
   if (!otaData || !otaData.can_switch) return;
   if (!(await askConfirm('Переключить раздел', 'Переключить загрузку на ' + otaData.next_name + ' и перезагрузить плату?'))) return;
-  try { await post('/ota/switch'); setText('ota-status-line', 'Команда принята, плата перезагружается…'); waitBack(); }
+  try { await post('/api/system/ota/switch'); setText('ota-status-line', 'Команда принята, плата перезагружается…'); waitBack(); }
+  catch (e) { toast('Ошибка: ' + e.message, 'err'); }
+}
+async function switchToEmergency() {
+  if (!(await askConfirm('Аварийная прошивка', 'Переключиться на аварийную прошивку (factory)? Это откатит все OTA обновления.'))) return;
+  try { await post('/api/system/emergency'); setText('ota-status-line', 'Переключение на аварийную прошивку…'); waitBack(); }
   catch (e) { toast('Ошибка: ' + e.message, 'err'); }
 }
 function rebootDevice() {

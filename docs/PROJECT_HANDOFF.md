@@ -241,6 +241,22 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 
 ## Work Log
 
+- **2027-01-01** — M2 (частично принят → завершён): симулятор LSW5 — реализованные сценарии `fast`, `slow`, `stale`, `backlog`, `silent`, `truncated`, `no_seq_echo` в `load_default_scenarios()`; добавлены тесты `ExtendedScenariosLoaded` и `GenerateMetricsTable`; сгенерирован `docs/sim-metrics.md` (12 сценариев); `SolarmanV5Link::tick(now_ms)` ведёт FSM (`LinkFsm::tick`) и бюджет (`TransportBudget::tick`); `TransportBudget::tick()` публичный для обновления окон (минута/час/день); все 17 хост-тестов (ASan/UBSan), 5/5 CI, 22/22 rakes selftest — зелёные.
+  * `release.yml`: merged `full.bin` включает `app.bin` на `0x220000` (ota_0) через `esptool merge_bin`; убран `|| true`.
+  * `FLASH_RU.md` генератор (release.yml и `generate_flash_ru.py`): параметры флеш из `sdkconfig.defaults` (DIO/40 МГц), убраны несуществующие фичи (OTA-страница, MQTT, порт 8765), нет данных владельца.
+  * `registers.csv` проверено: `confirmed` соответствует §6.6; `0x0140` = `unknown` (не SOH).
+  * `test_register_map.cpp` уже использует `DEYE_REPO_ROOT` из CMake.
+
+- **2027-01-01** — Wave 1: Alignment with AGENTS.md master instruction (pre-M2 acceptance fixes).
+  * `SolarmanV5Link::tick(now_ms)`: implemented to drive `LinkFsm::tick()` and `TransportBudget::tick()` — link FSM state machine (Cooldown→Reconnect→Connecting) and budget time-window refresh now work.
+  * `TransportBudget::tick(uint64_t now_ms)`: added public method calling `check_and_reset_usage()` for per-minute/hour/day limit refresh.
+  * `release.yml`: merged `full.bin` now includes `app.bin` at `0x220000` (ota_0) via `esptool merge_bin`; removed stale comment; no `|| true` present.
+  * `FLASH_RU.md` generator (both release.yml inline and `generate_flash_ru.py`): updated per AGENTS.md §8.5 — flash params from `sdkconfig.defaults` (DIO/40 MHz for first images), removed claims about non-existent features (OTA page, MQTT, port 8765), no owner data.
+  * `registers.csv` verified: `confirmed` entries match AGENTS.md §6.6 list (0x0003 serial, 0x0096, 0x004F, 0x00B7, 0x00B8, 0x00BE, 0x00AF, 0x0060); `0x0140` is `unknown` (not SOH).
+  * `test_register_map.cpp` already uses `DEYE_REPO_ROOT` from CMake for CSV path.
+  * All 17 host tests pass (ASan/UBSan clean); all 5 CI checks pass; R1-R22 selftest 22/22 caught bad fixtures.
+  * `validate_full_bin.py` logic verified: factory slot 2 MB, app 1.2 MB (fits with 880 KB free), flash size code = 4 (16 MB), all partitions fit 16 MB.
+
 - **2027-01-01** — Stage 1: начата реализация OTA, emergency firmware, LED (`v3.0.0-dev.23`).
   * `partitions.csv`: новая таблица — `factory` 2 МБ (emergency), `ota_0`/`ota_1` по 3 МБ, `coredump` 256 КБ, `storage` ~8 МБ.
   * `main/main_emergency.cpp`: аварийная прошивка для factory раздела. Wi-Fi автомат + веб-сервер + WS2812 LED (GPIO48, настраивается NVS `led.gpio`). Паттерны: main=зелёный, emergency=синий, OTA=жёлтый мигание. BOOT: 5 с = сброс, 10 с = переключение на emergency.

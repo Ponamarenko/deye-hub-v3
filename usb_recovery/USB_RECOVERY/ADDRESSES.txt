@@ -1,0 +1,5 @@
+bootloader.bin    0x0
+partition-table.bin    0x8000
+ota_data_initial.bin    0xf000
+emergency.bin    0x20000
+app.bin    0x220000
