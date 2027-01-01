@@ -2,9 +2,9 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.8` опубликован как pre-release.
-**Version:** `v3.0.0-dev.8` (в `version.txt`; релиз собран workflow `release.yml` из тега).
-**Milestone:** M0 + этап Wi-Fi/начальная настройка (v3.0.0-dev.8: открытая AP только для первичной настройки, затем STA-only).
+**Branch:** `main`; `v3.0.0-dev.21` опубликован как pre-release.
+**Version:** `v3.0.0-dev.21` (в `version.txt`; релиз собран workflow `release.yml` из тега).
+**Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7.
 **Целевая плата:** ESP32-S3 N16R8 Super Mini (16 МБ флеш, 8 МБ Octal PSRAM, профиль `n16r8`).
 
 ## Test Results
@@ -21,7 +21,7 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 `-fno-exceptions -fno-rtti -Wall -Wextra -Werror` via per-source `COMPILE_OPTIONS`
 (GoogleTest translation units keep exceptions/RTTI).
 
-**16/16 CTest suites passed, ASan/UBSan clean**
+**17/17 CTest suites passed, ASan/UBSan clean**
 
 | Test Suite | Cases |
 |------------|-------|
@@ -41,7 +41,8 @@ Core (`components/deye_core/`) and simulator (`sim/`) translation units are comp
 | V5Frames | 12 |
 | Survey | 10 |
 | Session | 12 |
-| **Total** | **136** |
+| WifiProvisioning | 10 |
+| **Total** | **146** |
 
 CI checks: `python3 tools/ci/run_all.py` (structure, secrets, version, R1-R22 rakes) and
 `python3 tools/ci/check_rakes.py --selftest` (22/22 caught bad fixtures) both pass.
@@ -238,6 +239,17 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2027-01-01** — Опубликован `v3.0.0-dev.21` под ESP32-S3 N16R8 Super Mini (Pre-release, workflow `release.yml`, прогон #53116634144, success; коммит `17f80aa`, тег `v3.0.0-dev.21`).
+  * `components/deye_core/wifi_provisioning.{hpp,cpp}`: чистый C++17 автомат настройки Wi-Fi (AGENTS.md §7) — состояния `NO_CREDENTIALS_AP`, `STA_CONNECTING`, `ONLINE`, `EMERGENCY_AP`, `AP_GRACE_AFTER_ONLINE`; константы 60/30/60 с; события `OnStaConnected`, `OnStaDisconnected`, `OnCredentialsSaved`, `OnNoCredentials`; 10 хост-тестов покрывают каждую строку таблицы и границы 59/61 с.
+  * `components/deye_hal/network/wifi_manager.{hpp,cpp}`: `set_pending_credentials()` / `commit_credentials()` (запись в NVS только после IP), `connect_sta_with_saved()` (APSTA), `stop_ap_only()` (гасит только AP, STA оставляет), `disconnect_sta()`; `start_ap()` теперь всегда `WIFI_MODE_APSTA` для `/scan` на чистой плате (п.4).
+  * `components/deye_web/web_server.cpp`: `/save` — пустой пароль повторно использует сохранённый (п.3); данные сохраняются в NVS только после IP (п.2); ответ «Подключено, адрес …» вместо сообщения о перезагрузке (п.5); `/scan` логирует ошибки и возвращает 500 (п.4).
+  * `components/deye_web/data/www/index.html`: сообщение после сохранения показывает IP; поля `cfg_static_ip`, `cfg_gateway`, `cfg_subnet`, `cfg_dns1`, `cfg_hostname` на вкладке «Wi-Fi и адресация» отключены с надписью «Ещё не сделано» (п.8).
+  * `main/main.cpp`: `wifi_provisioning` автомат единственный владелец переключений AP/STA/APSTA, фоновые переподключения, AP grace 60 с (п.6); tick 250 мс.
+  * `tests/host/test_wifi_provisioning.cpp`: 10 тестов автомата; все 17/17 хост-тестов проходят (ASan/UBSan).
+  * CI: `python3 tools/ci/run_all.py` — 5/5; `check_rakes.py --selftest` — 22/22; Docker `espressif/idf:v5.3.2` `idf.py build` → `deye_hub_v3.bin` = `0x121380` (62% свободно в слоте 3 МБ).
+  * Релиз содержит ровно 6 ассетов: `deye-hub-v3-v3.0.0-dev.21-full.bin`, `bootloader.bin`, `partition-table.bin`, `USB_RECOVERY.zip`, `deye-hub-v3-v3.0.0-dev.21-src.tar.gz`, `FLASH_RU.md`.
+  * **Не проверено на железе:** прошивка, AP, Stage A портал, настройка Wi-Fi, сценарий неверного пароля, автоматическое переподключение, аварийная AP, AP grace, сохранение пароля после IP.
 
 - **2026-01-01** — Этап A переноса портала 1.7.5 (решение владельца, D6 в `docs/decisions.md` §11; `docs/features/portal.md` с картой всех адресов портала).
   * `components/deye_web/data/www/index.html`: портал из `Ponamarenko/deye-hub@v1.7.5-firmware` перенесён как есть; `app.js` и `style.css` удалены; добавлен минимальный блок отключения нереализованных разделов с подписью «Ещё не сделано».
