@@ -19,9 +19,61 @@
 // Self-check result and failure counter (Wave 1 item 4, section 5 of manual).
 // The counter survives reboots via NVS; after 3 consecutive failures the
 // main firmware switches to emergency (factory) firmware.
+#include "scheduler/scheduler.hpp"
+#include "wifi_provisioning.hpp"
+#include "store/store.hpp"
+#include "link/solarman_v5_link.hpp"
+#include "link/retry_policy.hpp"
+#include "link/transport_budget.hpp"
+#include "config.hpp"
+#include "transport/tcp_transport.hpp"
+#include "nvs_config_store.hpp"
+#include "network/tcp_socket.hpp"
+#include "network/wifi_manager.hpp"
+#include "web_server.hpp"
+#include "session.hpp"
+#include "led_controller.hpp"
+
+namespace {
+
+constexpr const char* kTag = "deye_hub_v3";
+
+// Self-check result and failure counter (Wave 1 item 4, section 5 of manual).
+// The counter survives reboots via NVS; after 3 consecutive failures the
+// main firmware switches to emergency (factory) firmware.
 static bool g_startup_self_check_ok = false;
 static constexpr const char* kNsSelfCheckFails = "selfcheck.fail_count";
 static constexpr uint32_t kMaxSelfCheckFails = 3;
+
+// NVS keys for transport (logger) configuration.
+constexpr const char* kNsLoggerHost = "logger.host";
+constexpr const char* kNsLoggerPort = "logger.port";
+
+// BOOT button: hold for 5 seconds to reset Wi-Fi and web password settings.
+constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
+constexpr uint32_t kBootHoldMs = 5000;
+constexpr uint32_t kBootEmergencyMs = 10000;
+
+// Main loop tick interval (ms): fine enough to react to Wi-Fi events quickly.
+constexpr uint32_t kTickMs = 250;
+// Alive log every 30 s (120 ticks at 250 ms).
+constexpr uint32_t kAliveTicks = 30000U / kTickMs;
+
+// Parse decimal string to uint16_t without exceptions (returns false on failure).
+bool parse_u16(const char* str, uint16_t& out) {
+    if (!str || str[0] == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    long val = std::strtol(str, &end, 10);
+    if (end == str || *end != '\0' || val < 0 || val > 65535) {
+        return false;
+    }
+    out = static_cast<uint16_t>(val);
+    return true;
+}
+
+} // namespace
 
 // Startup self-check: verifies the subsystems the main firmware depends on
 // before marking the running OTA app as valid (cancels bootloader rollback).
@@ -64,55 +116,6 @@ static bool run_startup_self_check(
 
     return ok;
 }
-
-#include "scheduler/scheduler.hpp"
-#include "wifi_provisioning.hpp"
-#include "store/store.hpp"
-#include "link/solarman_v5_link.hpp"
-#include "link/retry_policy.hpp"
-#include "link/transport_budget.hpp"
-#include "config.hpp"
-#include "transport/tcp_transport.hpp"
-#include "nvs_config_store.hpp"
-#include "network/tcp_socket.hpp"
-#include "network/wifi_manager.hpp"
-#include "web_server.hpp"
-#include "session.hpp"
-#include "led_controller.hpp"
-
-namespace {
-
-constexpr const char* kTag = "deye_hub_v3";
-
-// NVS keys for transport (logger) configuration.
-constexpr const char* kNsLoggerHost = "logger.host";
-constexpr const char* kNsLoggerPort = "logger.port";
-
-// BOOT button: hold for 5 seconds to reset Wi-Fi and web password settings.
-constexpr gpio_num_t kBootGpio = GPIO_NUM_0;
-constexpr uint32_t kBootHoldMs = 5000;
-constexpr uint32_t kBootEmergencyMs = 10000;
-
-// Main loop tick interval (ms): fine enough to react to Wi-Fi events quickly.
-constexpr uint32_t kTickMs = 250;
-// Alive log every 30 s (120 ticks at 250 ms).
-constexpr uint32_t kAliveTicks = 30000U / kTickMs;
-
-// Parse decimal string to uint16_t without exceptions (returns false on failure).
-bool parse_u16(const char* str, uint16_t& out) {
-    if (!str || str[0] == '\0') {
-        return false;
-    }
-    char* end = nullptr;
-    long val = std::strtol(str, &end, 10);
-    if (end == str || *end != '\0' || val < 0 || val > 65535) {
-        return false;
-    }
-    out = static_cast<uint16_t>(val);
-    return true;
-}
-
-} // namespace
 
 extern "C" void app_main(void) {
     const esp_app_desc_t* app_desc = esp_app_get_description();
@@ -236,7 +239,7 @@ extern "C" void app_main(void) {
     } else {
         ++fail_count;
         config_store.set(kNsSelfCheckFails, std::to_string(fail_count));
-        ESP_LOGE(kTag, "self-check FAILED (%u of %u): marking app invalid, "
+        ESP_LOGE(kTag, "self-check FAILED (%" PRIu32 " of %" PRIu32 "): marking app invalid, "
                        "bootloader will roll back on next boot",
                  fail_count, kMaxSelfCheckFails);
         esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
