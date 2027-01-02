@@ -41,7 +41,6 @@ constexpr const char* kTag = "deye_hub_v3";
 // Self-check result and failure counter (Wave 1 item 4, section 5 of manual).
 // The counter survives reboots via NVS; after 3 consecutive failures the
 // main firmware switches to emergency (factory) firmware.
-static bool g_startup_self_check_ok = false;
 static constexpr const char* kNsSelfCheckFails = "sc_fail";
 static constexpr uint32_t kMaxSelfCheckFails = 3;
 
@@ -74,48 +73,6 @@ bool parse_u16(const char* str, uint16_t& out) {
 }
 
 } // namespace
-
-// Startup self-check: verifies the subsystems the main firmware depends on
-// before marking the running OTA app as valid (cancels bootloader rollback).
-static bool run_startup_self_check(
-    const deye_hal::WiFiManager& wifi_manager,
-    deye_web::WebServer& web_server,
-    deye_hal::NvsConfigStore& config_store) {
-    bool ok = true;
-
-    // 1. TCP/IP stack and event loop must be up (already initialized in app_main).
-    if (esp_netif_init() != ESP_OK) {
-        ESP_LOGE(kTag, "self-check: esp_netif_init failed");
-        ok = false;
-    }
-
-    // 2. NVS config store must be readable (Wi-Fi credentials, logger address).
-    if (!config_store.init()) {
-        ESP_LOGE(kTag, "self-check: NVS config store init failed");
-        ok = false;
-    }
-
-    // 3. Wi-Fi manager must be initialized (AP mode or STA configured).
-    if (wifi_manager.state() == deye_hal::WiFiManager::State::Unknown) {
-        ESP_LOGE(kTag, "self-check: Wi-Fi manager in unknown state");
-        ok = false;
-    }
-
-    // 4. Web server must have started (serves OTA upload and configuration).
-    if (!web_server.is_running()) {
-        ESP_LOGE(kTag, "self-check: web server not started");
-        ok = false;
-    }
-
-    // 5. OTA subsystem: next update partition must exist for future OTA updates.
-    const esp_partition_t* next_update = esp_ota_get_next_update_partition(nullptr);
-    if (!next_update) {
-        ESP_LOGE(kTag, "self-check: no OTA update partition found");
-        ok = false;
-    }
-
-    return ok;
-}
 
 extern "C" void app_main(void) {
     const esp_app_desc_t* app_desc = esp_app_get_description();
@@ -254,12 +211,11 @@ extern "C" void app_main(void) {
         }
     }
 
-    // Section 5: do NOT call mark_app_valid immediately at start.
-    // Confirm the image only after:
-    //   - web server responds (is_running)
-    //   - if Wi-Fi is configured, got IP within 5 minutes
-    // This is deferred to the main loop via g_startup_self_check_ok.
-    g_startup_self_check_ok = false;
+    // Section 5: sc_fail reset on transition to emergency firmware.
+    // (Already handled above: fail_count reset to 0 when switching to factory.)
+
+    // Section 5: image confirmation is deferred to main loop.
+    // Only act when esp_ota_get_state_partition() == ESP_OTA_IMG_PENDING_VERIFY.
 
     // Wi-Fi provisioning automaton (AGENTS.md §7): single owner of retry/grace logic.
     std::string sta_ssid, sta_password;
@@ -336,45 +292,53 @@ extern "C" void app_main(void) {
         // Update LED blink state.
         led.tick(now_ms32);
 
-        // Section 5 of manual: deferred image confirmation.
-        // Mark app valid only after web server responds AND (if Wi-Fi is
-        // configured) got IP within 5 minutes (300 s).
-        if (!g_startup_self_check_ok) {
-            static constexpr uint32_t kMarkValidTimeoutMs = 300000; // 5 minutes
-            static uint64_t mark_valid_start_ms = 0;
-            if (mark_valid_start_ms == 0) {
-                mark_valid_start_ms = now_ms;
-            }
+        // Section 5: image confirmation using pure decision function.
+        // Only act when esp_ota_get_state_partition() == ESP_OTA_IMG_PENDING_VERIFY.
+        esp_ota_img_states_t ota_state;
+        const esp_partition_t* running = esp_ota_get_running_partition();
+        bool pending_verify = false;
+        if (running && esp_ota_get_state_partition(running, &ota_state) == ESP_OK) {
+            pending_verify = (ota_state == ESP_OTA_IMG_PENDING_VERIFY);
+        }
 
-            bool web_ok = web_server.is_running();
-            bool wifi_ok = true;
-            if (has_credentials) {
-                // If Wi-Fi is configured, require IP within 5 minutes.
-                if (!wifi_manager.sta_connected()) {
-                    if ((now_ms - mark_valid_start_ms) > kMarkValidTimeoutMs) {
-                        // Timed out waiting for IP -> mark invalid.
-                        ESP_LOGE(kTag, "timed out waiting for Wi-Fi IP; marking app invalid");
-                        esp_ota_mark_app_invalid_rollback_and_reboot();
-                        return;
-                    }
-                    wifi_ok = false;
-                }
-            }
+        // Check if sc_fail should be reset (10 min stable).
+        static uint64_t stable_start_ms = now_ms;
+        if (stable_start_ms == 0) stable_start_ms = now_ms;
 
-            if (web_ok && wifi_ok) {
-                esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
-                if (err == ESP_OK) {
-                    ESP_LOGI(kTag, "image confirmed: web server responds, Wi-Fi OK");
-                    g_startup_self_check_ok = true;
-                    // Reset failure counter after stable operation.
-                    if (!config_store.set(kNsSelfCheckFails, "0")) {
-                        ESP_LOGE(kTag, "failed to reset self-check failure counter");
-                    }
-                } else {
-                    ESP_LOGE(kTag, "esp_ota_mark_app_valid_cancel_rollback failed: %s",
-                             esp_err_to_name(err));
+        deye_core::RollbackState rstate{};
+        rstate.pending_verify = pending_verify;
+        rstate.web_ok = web_server.is_running();
+        rstate.wifi_ok = wifi_manager.sta_connected();
+        rstate.has_credentials = has_credentials;
+        rstate.fail_count = fail_count;
+        rstate.max_fail_count = kMaxSelfCheckFails;
+        rstate.elapsed_ms = now_ms - stable_start_ms;
+        rstate.stable_threshold_ms = 600000; // 10 min
+        rstate.ip_timeout_ms = 300000;      // 5 min
+        rstate.timed_out = (has_credentials && !wifi_manager.sta_connected() &&
+                            rstate.elapsed_ms > rstate.ip_timeout_ms);
+        rstate.emergency_reboot = false; // already handled at boot
+
+        deye_core::RollbackAction action = deye_core::decide_rollback(rstate);
+        switch (action) {
+            case deye_core::RollbackAction::Confirm:
+                if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+                    ESP_LOGI(kTag, "image confirmed: web + Wi-Fi OK");
                 }
-            }
+                break;
+            case deye_core::RollbackAction::Invalidate:
+                ESP_LOGE(kTag, "timed out waiting for Wi-Fi IP; marking app invalid");
+                esp_ota_mark_app_invalid_rollback_and_reboot();
+                break;
+            case deye_core::RollbackAction::ResetCounter:
+                if (fail_count > 0) {
+                    config_store.set(kNsSelfCheckFails, "0");
+                    fail_count = 0;
+                    ESP_LOGI(kTag, "sc_fail reset after 10 min stable");
+                }
+                break;
+            default:
+                break;
         }
 
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
