@@ -3,6 +3,7 @@ idf_component_register(
         "scheduler/scheduler.cpp"
         "scheduler/request.cpp"
         "wifi_provisioning.cpp"
+        "rollback_decision.cpp"
         "store/store.cpp"
         "store/store_snapshot.cpp"
         "link/link_fsm.cpp"

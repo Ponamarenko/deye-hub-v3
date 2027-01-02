@@ -73,11 +73,17 @@ add_executable(test_session test_session.cpp mocks/mocks.cpp ../../components/de
 target_link_libraries(test_session gtest gtest_main)
 target_include_directories(test_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_web)
 
-add_executable(test_wifi_provisioning test_wifi_provisioning.cpp
+add_executable(test_wifi_provisioning test_rollback_decision test_rollback_decision test_wifi_provisioning test_rollback_decision test_rollback_decision.cpp
     ../../components/deye_core/wifi_provisioning.cpp)
-target_include_directories(test_wifi_provisioning PRIVATE
+
+add_executable(test_rollback_decision test_rollback_decision.cpp
+    ../../components/deye_core/rollback_decision.cpp)
+target_include_directories(test_rollback_decision PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core)
-target_link_libraries(test_wifi_provisioning gtest gtest_main)
+target_link_libraries(test_rollback_decision gtest gtest_main)
+target_include_directories(test_wifi_provisioning test_rollback_decision test_rollback_decision PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core)
+target_link_libraries(test_wifi_provisioning test_rollback_decision test_rollback_decision gtest gtest_main)
 
 add_executable(test_scheduler test_scheduler.cpp ${SCHEDULER_SOURCES})
 target_link_libraries(test_scheduler gtest gtest_main)
@@ -153,25 +159,26 @@ add_test(NAME Survey COMMAND test_survey)
 add_test(NAME Config COMMAND test_config)
 add_test(NAME TcpTransport COMMAND test_tcp_transport)
 add_test(NAME Session COMMAND test_session)
-add_test(NAME WifiProvisioning COMMAND test_wifi_provisioning)
+add_test(NAME WifiProvisioning COMMAND test_wifi_provisioning test_rollback_decision test_rollback_decision)
+add_test(NAME RollbackDecision COMMAND test_rollback_decision)
 
 # Test runner script
 add_custom_command(
     OUTPUT test_results.txt
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure > test_results.txt
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning test_rollback_decision test_rollback_decision
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 add_custom_target(run_tests ALL
     COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning test_rollback_decision test_rollback_decision
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 )
 
 # Ensure test executables are built
 add_custom_target(build_tests ALL
-    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning
+    DEPENDS test_link_fsm test_link_factory test_store test_config test_scheduler test_scheduler_det test_transport test_tcp_transport test_lsw5_simulator test_lsw5_simulator_asan test_retry test_budget test_register_map test_v5_frames test_survey test_session test_wifi_provisioning test_rollback_decision test_rollback_decision
 )
 # Hardened flags for core and simulator translation units.
 # GTest itself requires exceptions/RTTI, so flags are applied per source file.

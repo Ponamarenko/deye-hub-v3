@@ -26,6 +26,7 @@
 #include "link/retry_policy.hpp"
 #include "link/transport_budget.hpp"
 #include "config.hpp"
+#include "rollback_decision.hpp" // components/deye_core
 #include "transport/tcp_transport.hpp"
 #include "nvs_config_store.hpp"
 #include "network/tcp_socket.hpp"
@@ -205,6 +206,8 @@ extern "C" void app_main(void) {
         const esp_partition_t* factory = esp_partition_find_first(
             ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
         if (factory && esp_ota_set_boot_partition(factory) == ESP_OK) {
+            // Reset sc_fail counter before switching to emergency firmware.
+            config_store.set(kNsSelfCheckFails, "0");
             esp_restart();
         } else {
             ESP_LOGE(kTag, "Failed to set boot partition to factory");
