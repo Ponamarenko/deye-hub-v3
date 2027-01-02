@@ -98,7 +98,7 @@ jobs:
         fi
 
         # Write the signing key to a file inside the runner (not committed).
-        echo "$OTA_SIGNING_KEY" > /project/ota_signing_key.pem
+        echo "$OTA_SIGNING_KEY" > "$(pwd)/ota_signing_key.pem"
 
         # Build main firmware (full: deye_core + inverter polling)
         docker run --rm -w /project -e VERSION -e OTA_SIGNING_KEY=/project/ota_signing_key.pem -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
@@ -195,7 +195,7 @@ jobs:
         python3 tools/ci/make_usb_recovery.py
 
         # Remove the signing key file from the runner (never committed).
-        rm -f /project/ota_signing_key.pem
+        rm -f "$(pwd)/ota_signing_key.pem"
         echo "=== release dir on host after docker ==="
         ls -la release/
 

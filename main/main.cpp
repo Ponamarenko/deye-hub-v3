@@ -42,7 +42,7 @@ constexpr const char* kTag = "deye_hub_v3";
 // The counter survives reboots via NVS; after 3 consecutive failures the
 // main firmware switches to emergency (factory) firmware.
 static bool g_startup_self_check_ok = false;
-static constexpr const char* kNsSelfCheckFails = "selfcheck.fail_count";
+static constexpr const char* kNsSelfCheckFails = "sc_fail";
 static constexpr uint32_t kMaxSelfCheckFails = 3;
 
 // NVS keys for transport (logger) configuration.
@@ -96,7 +96,7 @@ static bool run_startup_self_check(
     }
 
     // 3. Wi-Fi manager must be initialized (AP mode or STA configured).
-    if (wifi_manager.state() == deye_hal::WiFiManager::State::UNKNOWN) {
+    if (wifi_manager.state() == deye_hal::WiFiManager::State::Unknown) {
         ESP_LOGE(kTag, "self-check: Wi-Fi manager in unknown state");
         ok = false;
     }
@@ -209,11 +209,18 @@ extern "C" void app_main(void) {
         ESP_LOGE(kTag, "failed to start web server");
     }
 
-    // Wave 1 item 4 + section 5 of manual: startup self-check with failure
-    // counter. After 3 consecutive failures switch to emergency firmware.
-    g_startup_self_check_ok = run_startup_self_check(wifi_manager, web_server, config_store);
+    // Section 5 of manual: count emergency reboots by esp_reset_reason().
+    // Panic/watchdog reboots increment the counter; power loss does not.
+    // Counter resets after stable operation (mark_app_valid).
+    esp_reset_reason_t reset_reason = esp_reset_reason();
+    bool emergency_reboot = (reset_reason == ESP_RST_PANIC ||
+                            reset_reason == ESP_RST_WDT ||
+                            reset_reason == ESP_RST_INT_WDT ||
+                            reset_reason == ESP_RST_TASK_WDT);
+    ESP_LOGI(kTag, "reset reason: %d (emergency=%s)", (int)reset_reason,
+             emergency_reboot ? "yes" : "no");
 
-    // Read and update self-check failure counter from NVS.
+    // Read failure counter from NVS.
     std::string fail_count_str;
     uint32_t fail_count = 0;
     if (config_store.get(kNsSelfCheckFails, fail_count_str)) {
@@ -224,44 +231,35 @@ extern "C" void app_main(void) {
         }
     }
 
-    if (g_startup_self_check_ok) {
-        // Reset counter on successful self-check.
-        if (fail_count != 0) {
-            config_store.set(kNsSelfCheckFails, "0");
-        }
-        esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
-        if (err == ESP_OK) {
-            ESP_LOGI(kTag, "self-check passed: app marked valid, rollback cancelled");
-        } else {
-            ESP_LOGE(kTag, "esp_ota_mark_app_valid_cancel_rollback failed: %s",
-                     esp_err_to_name(err));
-        }
-    } else {
+    if (emergency_reboot) {
         ++fail_count;
-        config_store.set(kNsSelfCheckFails, std::to_string(fail_count));
-        ESP_LOGE(kTag, "self-check FAILED (%" PRIu32 " of %" PRIu32 "): marking app invalid, "
-                       "bootloader will roll back on next boot",
-                 fail_count, kMaxSelfCheckFails);
-        esp_err_t err = esp_ota_mark_app_invalid_rollback_and_reboot();
-        if (err != ESP_OK) {
-            ESP_LOGE(kTag, "esp_ota_mark_app_invalid_rollback_and_reboot failed: %s",
-                     esp_err_to_name(err));
+        if (!config_store.set(kNsSelfCheckFails, std::to_string(fail_count))) {
+            ESP_LOGE(kTag, "failed to save self-check failure counter to NVS");
         }
+        ESP_LOGW(kTag, "emergency reboot detected (%" PRIu32 " of %" PRIu32 ")",
+                 fail_count, kMaxSelfCheckFails);
+    }
 
-        // Section 5 of manual: after 3 consecutive self-check failures switch
-        // to emergency (factory) firmware.
-        if (fail_count >= kMaxSelfCheckFails) {
-            ESP_LOGW(kTag, "3 consecutive self-check failures: switching to "
-                           "emergency firmware (factory partition)");
-            const esp_partition_t* factory = esp_partition_find_first(
-                ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
-            if (factory && esp_ota_set_boot_partition(factory) == ESP_OK) {
-                esp_restart();
-            } else {
-                ESP_LOGE(kTag, "Failed to set boot partition to factory");
-            }
+    // Section 5: after 3 consecutive emergency reboots switch to emergency
+    // (factory) firmware.
+    if (fail_count >= kMaxSelfCheckFails) {
+        ESP_LOGW(kTag, "3 consecutive emergency reboots: switching to "
+                       "emergency firmware (factory partition)");
+        const esp_partition_t* factory = esp_partition_find_first(
+            ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+        if (factory && esp_ota_set_boot_partition(factory) == ESP_OK) {
+            esp_restart();
+        } else {
+            ESP_LOGE(kTag, "Failed to set boot partition to factory");
         }
     }
+
+    // Section 5: do NOT call mark_app_valid immediately at start.
+    // Confirm the image only after:
+    //   - web server responds (is_running)
+    //   - if Wi-Fi is configured, got IP within 5 minutes
+    // This is deferred to the main loop via g_startup_self_check_ok.
+    g_startup_self_check_ok = false;
 
     // Wi-Fi provisioning automaton (AGENTS.md §7): single owner of retry/grace logic.
     std::string sta_ssid, sta_password;
@@ -337,6 +335,47 @@ extern "C" void app_main(void) {
 
         // Update LED blink state.
         led.tick(now_ms32);
+
+        // Section 5 of manual: deferred image confirmation.
+        // Mark app valid only after web server responds AND (if Wi-Fi is
+        // configured) got IP within 5 minutes (300 s).
+        if (!g_startup_self_check_ok) {
+            static constexpr uint32_t kMarkValidTimeoutMs = 300000; // 5 minutes
+            static uint64_t mark_valid_start_ms = 0;
+            if (mark_valid_start_ms == 0) {
+                mark_valid_start_ms = now_ms;
+            }
+
+            bool web_ok = web_server.is_running();
+            bool wifi_ok = true;
+            if (has_credentials) {
+                // If Wi-Fi is configured, require IP within 5 minutes.
+                if (!wifi_manager.sta_connected()) {
+                    if ((now_ms - mark_valid_start_ms) > kMarkValidTimeoutMs) {
+                        // Timed out waiting for IP -> mark invalid.
+                        ESP_LOGE(kTag, "timed out waiting for Wi-Fi IP; marking app invalid");
+                        esp_ota_mark_app_invalid_rollback_and_reboot();
+                        return;
+                    }
+                    wifi_ok = false;
+                }
+            }
+
+            if (web_ok && wifi_ok) {
+                esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+                if (err == ESP_OK) {
+                    ESP_LOGI(kTag, "image confirmed: web server responds, Wi-Fi OK");
+                    g_startup_self_check_ok = true;
+                    // Reset failure counter after stable operation.
+                    if (!config_store.set(kNsSelfCheckFails, "0")) {
+                        ESP_LOGE(kTag, "failed to reset self-check failure counter");
+                    }
+                } else {
+                    ESP_LOGE(kTag, "esp_ota_mark_app_valid_cancel_rollback failed: %s",
+                             esp_err_to_name(err));
+                }
+            }
+        }
 
         // BOOT button hold detection: 5 seconds resets Wi-Fi + web password.
         // 10 seconds after boot triggers emergency firmware switch (action on release).
