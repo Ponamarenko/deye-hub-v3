@@ -56,7 +56,7 @@ def check_partitions_fit(partitions_csv: Path) -> list[str]:
 def run_image_info(image: Path) -> bool:
     try:
         result = subprocess.run(
-            ["python", "-m", "esptool", "--chip", "esp32s3", "image_info", str(image)],
+            [sys.executable, "-m", "esptool", "--chip", "esp32s3", "image_info", str(image)],
             capture_output=True, text=True, check=True,
         )
         print(result.stdout)

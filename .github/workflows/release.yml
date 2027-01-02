@@ -136,16 +136,21 @@ jobs:
         # Full merged image at 0x0: bootloader + partition-table + ota_data + factory (emergency) + ota_0 (app).
         # Flash size from sdkconfig.defaults: 16 MB for N16R8.
         # Partition layout: factory@0x20000, ota_0@0x220000, ota_1@0x520000
-        python -m esptool --chip esp32s3 merge_bin -o "release/deye-hub-v3-${VERSION}-full.bin" \
-          --flash_mode dio --flash_freq 40m --flash_size 16MB \
-          0x0 build/bootloader/bootloader.bin \
-          0x8000 build/partition_table/partition-table.bin \
-          0xf000 build/ota_data_initial.bin \
-          0x20000 release/emergency.bin \
-          0x220000 release/app.bin
-        # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
-        # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
-        python3 tools/ci/validate_full_bin.py
+        # merge_bin and image_info run inside the IDF container: esptool is not installed on the host runner.
+        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+          set -e
+          . /opt/esp/idf/export.sh
+          python -m esptool --chip esp32s3 merge_bin -o "/project/release/deye-hub-v3-${VERSION}-full.bin" \
+            --flash_mode dio --flash_freq 40m --flash_size 16MB \
+            0x0 /project/build/bootloader/bootloader.bin \
+            0x8000 /project/build/partition_table/partition-table.bin \
+            0xf000 /project/build/ota_data_initial.bin \
+            0x20000 /project/release/emergency.bin \
+            0x220000 /project/release/app.bin
+          # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
+          # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
+          python /project/tools/ci/validate_full_bin.py
+        '
 
         # USB_RECOVERY.zip на хосте: файлы из release/ уже смонтированы из Docker.
         mkdir -p usb_recovery/USB_RECOVERY
@@ -153,6 +158,7 @@ jobs:
         cp release/partition-table.bin usb_recovery/USB_RECOVERY/partition-table.bin
         cp release/ota_data_initial.bin usb_recovery/USB_RECOVERY/ota_data_initial.bin
         cp release/app.bin usb_recovery/USB_RECOVERY/app.bin
+        cp release/emergency.bin usb_recovery/USB_RECOVERY/emergency.bin
         cat > usb_recovery/USB_RECOVERY/ADDRESSES.txt <<EOF
         bootloader.bin    0x0
         partition-table.bin    0x8000
