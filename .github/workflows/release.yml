@@ -85,6 +85,10 @@ jobs:
       env:
         VERSION: ${{ needs.validate-tag.outputs.version }}
       run: |
+        # Both binaries are saved into release/ from INSIDE the container:
+        # Docker writes as root into the mounted volume, so the host runner
+        # cannot create files inside build/ (Permission denied), and the second
+        # fullclean wipes build/ anyway. release/ is not touched by fullclean.
         # Build main firmware (full: deye_core + inverter polling)
         docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
@@ -94,8 +98,7 @@ jobs:
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
           echo "=== Main firmware size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
-          # Save main binary BEFORE emergency build (second docker run does fullclean)
-          cp /project/build/deye_hub_v3.bin /project/build/deye_hub_v3_main.bin
+          cp /project/build/deye_hub_v3.bin /project/release/app.bin
         '
 
         # Build emergency firmware (factory partition at 0x20000) - minimal: Wi-Fi only, no inverter polling
@@ -110,15 +113,14 @@ jobs:
           idf.py build >/project/build/emergency_build.log 2>&1 || { cat /project/build/emergency_build.log; exit 1; }
           # Restore main.cpp
           mv main/main.cpp.backup main/main.cpp
-          # Copy emergency firmware binary
-          cp build/deye_hub_v3.bin /project/build/deye_hub_v3_emergency.bin
+          cp /project/build/deye_hub_v3.bin /project/release/emergency.bin
           echo "=== Emergency firmware size ==="
           idf.py size
         '
 
         # Compare main and emergency binaries - fail if identical (D11.8.1)
-        MAIN_BIN="build/deye_hub_v3_main.bin"
-        EMERGENCY_BIN="build/deye_hub_v3_emergency.bin"
+        MAIN_BIN="release/app.bin"
+        EMERGENCY_BIN="release/emergency.bin"
         if cmp -s "$MAIN_BIN" "$EMERGENCY_BIN"; then
           echo "ERROR: Main and emergency firmware binaries are identical!"
           echo "This indicates a build configuration error."
@@ -128,8 +130,6 @@ jobs:
 
         # Copy build outputs into release/ (unversioned intermediate files;
         # they ship only inside USB_RECOVERY.zip, not as separate assets).
-        cp build/deye_hub_v3_main.bin release/app.bin
-        cp build/deye_hub_v3_emergency.bin release/emergency.bin
         cp build/bootloader/bootloader.bin release/bootloader.bin
         cp build/partition_table/partition-table.bin release/partition-table.bin
         cp build/ota_data_initial.bin release/ota_data_initial.bin
@@ -141,10 +141,8 @@ jobs:
           0x0 build/bootloader/bootloader.bin \
           0x8000 build/partition_table/partition-table.bin \
           0xf000 build/ota_data_initial.bin \
-          0x20000 build/deye_hub_v3_emergency.bin \
-          0x220000 build/deye_hub_v3_main.bin
-        # app.bin (unversioned, intermediate; ships inside USB_RECOVERY.zip only).
-        cp build/deye_hub_v3_main.bin release/app.bin
+          0x20000 release/emergency.bin \
+          0x220000 release/app.bin
         # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
         # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
         python3 tools/ci/validate_full_bin.py
