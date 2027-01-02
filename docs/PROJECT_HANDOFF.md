@@ -2,8 +2,8 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.23` — Stage 1 промежуточный (pre-release).
-**Version:** `v3.0.0-dev.23` (в `version.txt`; релиз собран workflow `release.yml` из тега).
+**Branch:** `main`; `v3.0.0-dev.24` — M1/S1 образ опубликован (pre-release), ждём приёмки на железе.
+**Version:** `v3.0.0-dev.24` (в `version.txt`; релиз собран workflow `release.yml` из тега `v3.0.0-dev.24`, run `53252982973` — success).
 **Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7 (баг таймеров исправлен в dev.22).
 **Stage 1 (в процессе):** OTA, аварийная прошивка, светодиод. Таблица разделов обновлена (factory 2 МБ emergency, ota_0/ota_1 по 3 МБ). Аварийная прошивка собирается (`tools/ci/build_emergency.py`), LED WS2812 на GPIO48, BOOT button 5/10 с.
 **Целевая плата:** ESP32-S3 N16R8 Super Mini (16 МБ флеш, 8 МБ Octal PSRAM, профиль `n16r8`).
@@ -240,6 +240,8 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2027-01-02** — `v3.0.0-dev.24` собран и опубликован workflow `release.yml` (run `53252982973`, 3/3 job зелёные; https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.24). Исправления CI: оба бинарника (main `release/app.bin` и emergency `release/emergency.bin`) сохраняются изнутри Docker в `release/`, так как `build/` принадлежит root и стирается вторым `fullclean`; `esptool merge_bin` и `validate_full_bin.py` (с `sys.executable`) перенесены в контейнер `espressif/idf:v5.3.2` (на хосте нет `esptool`); `emergency.bin` добавлен в `USB_RECOVERY.zip` и удалён из списка 6 ассетов релиза. Проверено: main `0x1291C0` (1 216 960 байт), emergency `0x122BB0` (1 190 832 байт), образы различаются; flash size code = 4 (16 МБ); `esptool image_info` пройден для `full.bin`, `app.bin`, `bootloader.bin`; ровно 6 ассетов; `full.bin` SHA-256 `a0d2d492c9ffa26fc1736e42e765b6b2110519fc6d471e1bf018ef31c7957750`, `USB_RECOVERY.zip` SHA-256 `ca549f70b9bcb5ae5a8b728021f01c49ff05d054b9537742b06eedffc8651624`. Коммиты: `2d10c80`, `6e7d96e`, `c7192ce`, `bf02526`, `bfc1bc9`, `ce10576`. **Не проверено на железе:** прошивка, точка доступа, Wi-Fi автомат, аварийная прошивка, OTA-откат, опрос LSW5 — ждём приёмки владельцем.
 
 - **2027-01-01** — M2 (частично принят → завершён): симулятор LSW5 — реализованные сценарии `fast`, `slow`, `stale`, `backlog`, `silent`, `truncated`, `no_seq_echo` в `load_default_scenarios()`; добавлены тесты `ExtendedScenariosLoaded` и `GenerateMetricsTable`; сгенерирован `docs/sim-metrics.md` (12 сценариев); `SolarmanV5Link::tick(now_ms)` ведёт FSM (`LinkFsm::tick`) и бюджет (`TransportBudget::tick`); `TransportBudget::tick()` публичный для обновления окон (минута/час/день); все 17 хост-тестов (ASan/UBSan), 5/5 CI, 22/22 rakes selftest — зелёные.
   * `release.yml`: merged `full.bin` включает `app.bin` на `0x220000` (ota_0) через `esptool merge_bin`; убран `|| true`.
