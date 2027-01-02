@@ -105,8 +105,8 @@ def main() -> int:
             errors.append(f"{name}: 0x{off:X}+0x{size:X} > 0x{FLASH_SIZE_BYTES:X}")
 
     # 5. Bootloader + partition table at fixed addresses
-    if data[:2] != b"\xe9":
-        pass  # esptool image_info below gives the authoritative verdict
+    if data[0] != 0xE9:  # ESP_IMAGE_HEADER_MAGIC
+        errors.append("bootloader magic 0xE9 missing at 0x0 in full.bin")
     if data[0x8000:0x8002] != b"\xaa\x50":
         errors.append("partition table magic aa50 missing at 0x8000 in full.bin")
 
