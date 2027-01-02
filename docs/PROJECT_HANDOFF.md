@@ -2,7 +2,7 @@
 
 ## Current Status
 
-**Branch:** `main`; `v3.0.0-dev.24` — M1/S1 образ опубликован (pre-release), ждём приёмки на железе.
+**Branch:** `main`; `v3.0.0-dev.24` отклонён владельцем и на плату не ставился. Выполнена Wave 1 (пункты 1–6), релиз не публиковался до приёмки.
 **Version:** `v3.0.0-dev.24` (в `version.txt`; релиз собран workflow `release.yml` из тега `v3.0.0-dev.24`, run `53252982973` — success).
 **Milestone:** M1 — первый образ с точкой доступа и Stage A портала; Wi-Fi автомат по AGENTS.md §7 (баг таймеров исправлен в dev.22).
 **Stage 1 (в процессе):** OTA, аварийная прошивка, светодиод. Таблица разделов обновлена (factory 2 МБ emergency, ota_0/ota_1 по 3 МБ). Аварийная прошивка собирается (`tools/ci/build_emergency.py`), LED WS2812 на GPIO48, BOOT button 5/10 с.
@@ -240,6 +240,27 @@ Published `deye-hub-v3-v3.0.0-dev.3-full.bin`: 738 112 bytes;
 6. Прошивка предварительная (pre-release), приёмка на железе не выполнена — как указано в `RELEASE_NOTES_RU.md`.
 
 ## Work Log
+
+- **2027-01-02** — Wave 1 (пункты 1–6) реализована и проверена в CI/локально; **релиз не публиковался**, `v3.0.0-dev.24` владельцем отклонён и на плату не ставился.
+  * **1. Загрузка `ota_0` после `full.bin`:** `tools/ci/make_ota_data_initial.py` формирует `ota_data_initial.bin` (сектор 0: `ota_seq=1`, `ota_state=VALID(2)`, CRC32 `0x4743989A`; сектор 1 стёрт); `release.yml` и `ci.yml` используют его в `merge_bin` по `0xf000` и в `USB_RECOVERY.zip`; `tools/ci/validate_full_bin.py` проверяет слот, CRC, состояние и стёртость второго сектора. Проверено локальным merge + validate в `espressif/idf:v5.3.2`.
+  * **2. Потоковый OTA:** `components/deye_web/web_server.cpp` — `OtaStreamWriter` + `MultipartOtaParser`, чтение по 4 КБ, запись через `esp_ota_begin/write/end` без буфера всего файла; добавлены `/api/system/ota/switch` и `/reboot` под кнопки портала; общий код для main и emergency. Проверено: `idf.py build` обеих прошивок, 5/5 `run_all.py` (включая контракт портала), 17/17 host-тестов.
+  * **3. Подпись без Secure Boot:** удалены `components/deye_core/ota_verifier.{cpp,hpp}` с пропуском Ed25519; `sdkconfig.defaults` включает `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y` и `CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y`; ESP-IDF подписывает оба образа эфемерным RSA-3072 v2 ключом при сборке; `esp_ota_end()` проверяет подпись при обновлении. Проверено: `espsecure verify_signature --version 2 --keyfile ...` для `app.bin` и `emergency.bin` (Signature block 0 valid), `check_rakes.py` R17 дополнен проверкой флагов и отсутствия пропуска. eFuses не трогались; boot-time проверка подписи на ESP32-S3 без Secure Boot недоступна.
+  * **4. Откат загрузчика:** `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`, `esp_ota_mark_app_valid_cancel_rollback()` после self-check в `main/main.cpp` и `esp_ota_mark_app_invalid_rollback_and_reboot()` при провале; флаг проверяется в `sdkconfig` при CI-сборке.
+  * **5. Очистка:** `git rm` `release/`, `usb_recovery/`, `build_emergency/`, `managed_components/`, `generate_flash_ru.py` и файла `bootlog.txt)\nlines.append(`; `.gitignore` и `ci.yml` запрещают их повторное появление; `FLASH_RU.md` и 6 ассетов по-прежнему генерируются только в `release.yml`.
+  * **6. Матрица приёмки Wave 1:** см. раздел «Wave 1: что проверено» ниже.
+  * Проверено: `python3 tools/ci/run_all.py` (5/5), `python3 tools/ci/selftest.py` (4/4), 22/22 rakes selftest, 17/17 host-тестов (ASan/UBSan), Docker `espressif/idf:v5.3.2` сборка main + emergency и `validate_full_bin.py` (`OK: full.bin validation passed`).
+  * **Не проверено на железе:** прошивка `full.bin`, загрузка с `ota_0`, OTA-загрузка через портал, подпись на устройстве, rollback/откат, точка доступа и опрос LSW5.
+
+### Wave 1: что проверено (пункт → доказательство)
+
+| Пункт | Что проверено | Чем проверено |
+|---|---|---|
+| 1. `full.bin` грузит `ota_0` | `otadata` @0xF000: sector 0, `seq=1`, `state=VALID(2)`, CRC `0x4743989A`, sector 1 = `0xFF`; embedded `app.bin` @0x220000 | `tools/ci/make_ota_data_initial.py`, `tools/ci/validate_full_bin.py` в `ci.yml` и `release.yml` (локальный прогон: `OK`) |
+| 2. `/api/system/ota` потоковый + кнопки портала | `esp_ota_begin/write/end`, буфер 4 КБ, multipart `firmware`, `/api/system/ota/switch`, `/reboot` в обоих образах | `idf.py build` main + emergency (0 warnings в `web_server.cpp`), `test_portal_api.py` (5/5 CI), чтение кода |
+| 3. Подпись встроенными средствами ESP-IDF | `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y`, `CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y`, `CONFIG_SECURE_BOOT` not set; RSA-3072 v2 блоки в обоих образах; `ota_verifier.*` удалён | `espsecure verify_signature --version 2 --keyfile ...` (оба образа valid), `validate_full_bin.py`, `check_rakes.py` R17, `ci.yml` (`sdkconfig` + grep) |
+| 4. Rollback с подтверждением | `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y`, подтверждение после self-check в `main/main.cpp` | `grep` по `sdkconfig` при CI-сборке, `ci.yml` проверка `sdkconfig.defaults`, чтение кода |
+| 5. Удаление мусора | `release/`, `usb_recovery/`, `build_emergency/`, `managed_components/`, `generate_flash_ru.py`, `bootlog.txt)\nlines.append(` отсутствуют в Git | `git status`, `ci.yml` «Check for forbidden directories», `check_rakes.py` R19, `check_no_binaries` |
+| 6. Отчёт и без релиза | Таблица выше + запись в `PROJECT_HANDOFF.md`; тег/релиз не создавались | `git tag`/GitHub Releases: последний релиз остался `v3.0.0-dev.24` |
 
 - **2027-01-02** — `v3.0.0-dev.24` собран и опубликован workflow `release.yml` (run `53252982973`, 3/3 job зелёные; https://github.com/Ponamarenko/deye-hub-v3/releases/tag/v3.0.0-dev.24). Исправления CI: оба бинарника (main `release/app.bin` и emergency `release/emergency.bin`) сохраняются изнутри Docker в `release/`, так как `build/` принадлежит root и стирается вторым `fullclean`; `esptool merge_bin` и `validate_full_bin.py` (с `sys.executable`) перенесены в контейнер `espressif/idf:v5.3.2` (на хосте нет `esptool`); `emergency.bin` добавлен в `USB_RECOVERY.zip` и удалён из списка 6 ассетов релиза. Проверено: main `0x1291C0` (1 216 960 байт), emergency `0x122BB0` (1 190 832 байт), образы различаются; flash size code = 4 (16 МБ); `esptool image_info` пройден для `full.bin`, `app.bin`, `bootloader.bin`; ровно 6 ассетов; `full.bin` SHA-256 `a0d2d492c9ffa26fc1736e42e765b6b2110519fc6d471e1bf018ef31c7957750`, `USB_RECOVERY.zip` SHA-256 `ca549f70b9bcb5ae5a8b728021f01c49ff05d054b9537742b06eedffc8651624`. Коммиты: `2d10c80`, `6e7d96e`, `c7192ce`, `bf02526`, `bfc1bc9`, `ce10576`. **Не проверено на железе:** прошивка, точка доступа, Wi-Fi автомат, аварийная прошивка, OTA-откат, опрос LSW5 — ждём приёмки владельцем.
 

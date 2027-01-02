@@ -374,8 +374,22 @@ def r17_signature_tests_skipped() -> list[str]:
     issues: list[str] = []
     v5_test = ROOT / "tests" / "host" / "test_v5_frames.cpp"
     if not v5_test.exists():
-        return [f"missing {v5_test.relative_to(ROOT)}"]
-    return []
+        issues.append(f"missing {v5_test.relative_to(ROOT)}")
+    # Wave 1 item 3: OTA signature verification must be real (ESP-IDF built-in),
+    # never skipped or stubbed out.
+    cfg = read_text(ROOT / "sdkconfig.defaults")
+    for flag in ("CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y",
+                 "CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y"):
+        if flag not in cfg:
+            issues.append(f"sdkconfig.defaults missing {flag}")
+    server = read_text(ROOT / "components" / "deye_web" / "web_server.cpp")
+    if "esp_ota_end(" not in server:
+        issues.append("components/deye_web/web_server.cpp: esp_ota_end() not used (no built-in OTA signature check)")
+    for p in iter_source_files(ROOT):
+        if p.suffix.lower() in {".cpp", ".hpp", ".c", ".h"}:
+            if "signature verification skipped" in read_text(p).lower():
+                issues.append(f"{p.relative_to(ROOT)}: skipped signature verification")
+    return issues
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,11 @@
-# Build directories
+# Build and generated release directories (CI-only artifacts)
 build/
+build_emergency/
+release/
+usb_recovery/
+managed_components/
+secure_boot_signing_key.pem
+ota_signing_key.pem
 *.elf
 *.bin
 *.map

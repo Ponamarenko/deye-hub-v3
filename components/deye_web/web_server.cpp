@@ -3,8 +3,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "esp_app_desc.h"
@@ -115,6 +118,7 @@ esp_err_t send_error(httpd_req_t* req, int status, const char* msg) {
         case 400: status_text = "400 Bad Request"; break;
         case 401: status_text = "401 Unauthorized"; break;
         case 403: status_text = "403 Forbidden"; break;
+        case 413: status_text = "413 Payload Too Large"; break;
         case 503: status_text = "503 Service Unavailable"; break;
         default: break;
     }
@@ -878,6 +882,134 @@ esp_err_t on_portal_api_log(httpd_req_t* req) {
 
 // -------- OTA / System Maintenance ---------------------------------------
 
+namespace {
+
+constexpr size_t kOtaChunkSize = 4096;
+constexpr size_t kOtaMaxPartHeaders = 1024;
+
+// Streaming OTA writer: forwards fixed-size chunks directly to esp_ota_write,
+// never buffering the whole image in RAM. esp_ota_end() performs ESP-IDF image
+// and signature verification (CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT).
+class OtaStreamWriter {
+public:
+    explicit OtaStreamWriter(const esp_partition_t* partition) : partition_(partition) {}
+    ~OtaStreamWriter() { abort(); }
+
+    bool begin() {
+        return esp_ota_begin(partition_, OTA_SIZE_UNKNOWN, &handle_) == ESP_OK;
+    }
+
+    bool write(const uint8_t* data, size_t len) {
+        if (len == 0) return true;
+        if (esp_ota_write(handle_, data, len) != ESP_OK) return false;
+        written_ += len;
+        return true;
+    }
+
+    // esp_ota_end() frees the handle on both success and failure.
+    esp_err_t finish() {
+        esp_err_t err = esp_ota_end(handle_);
+        handle_ = 0;
+        return err;
+    }
+
+    void abort() {
+        if (handle_ != 0) {
+            esp_ota_abort(handle_);
+            handle_ = 0;
+        }
+    }
+
+    size_t written() const { return written_; }
+
+private:
+    const esp_partition_t* partition_;
+    esp_ota_handle_t handle_ = 0;
+    size_t written_ = 0;
+};
+
+// Incremental multipart/form-data parser for a single "firmware" part.
+// Keeps at most one chunk plus the delimiter length in RAM.
+class MultipartOtaParser {
+public:
+    explicit MultipartOtaParser(const std::string& boundary)
+        : delim_("\r\n--" + boundary) {}
+
+    bool feed(OtaStreamWriter& writer, const uint8_t* data, size_t len, std::string& error) {
+        if (body_finished_) return true;
+        std::string buf = pending_;
+        buf.append(reinterpret_cast<const char*>(data), len);
+        pending_.clear();
+
+        if (!in_body_) {
+            size_t hdr_end = buf.find("\r\n\r\n");
+            if (hdr_end == std::string::npos) {
+                if (buf.size() > kOtaMaxPartHeaders) {
+                    error = "multipart headers too large";
+                    return false;
+                }
+                pending_ = std::move(buf);
+                return true;
+            }
+            if (buf.substr(0, hdr_end).find("name=\"firmware\"") == std::string::npos) {
+                error = "missing 'firmware' file field";
+                return false;
+            }
+            in_body_ = true;
+            buf.erase(0, hdr_end + 4);
+        }
+
+        size_t pos = buf.find(delim_);
+        if (pos != std::string::npos) {
+            if (!writer.write(reinterpret_cast<const uint8_t*>(buf.data()), pos)) {
+                error = "OTA flash write failed";
+                return false;
+            }
+            body_finished_ = true;
+            size_t after = pos + delim_.size();
+            // Boundary is followed by "--" (closing) or "\r\n" (next part).
+            if (after + 2 <= buf.size()) {
+                if (buf.compare(after, 2, "--") != 0 && buf.compare(after, 2, "\r\n") != 0) {
+                    error = "invalid multipart boundary";
+                    return false;
+                }
+            } else if (after < buf.size()) {
+                pending_ = buf.substr(after);
+            }
+            return true;
+        }
+
+        const size_t hold = delim_.size() + 2; // boundary may span two chunks
+        if (buf.size() <= hold) {
+            pending_ = std::move(buf);
+            return true;
+        }
+        size_t safe = buf.size() - hold;
+        if (!writer.write(reinterpret_cast<const uint8_t*>(buf.data()), safe)) {
+            error = "OTA flash write failed";
+            return false;
+        }
+        pending_ = buf.substr(safe);
+        return true;
+    }
+
+    bool finish(std::string& error) {
+        if (!body_finished_) {
+            error = "multipart firmware part incomplete";
+            return false;
+        }
+        return true;
+    }
+
+private:
+    std::string delim_;
+    std::string pending_;
+    bool in_body_ = false;
+    bool body_finished_ = false;
+};
+
+} // namespace
+
 // GET /api/system/ota-status — OTA status for maintenance page.
 esp_err_t on_api_system_ota_status(httpd_req_t* req) {
     if (password_configured() && !session_valid(req)) {
@@ -886,38 +1018,170 @@ esp_err_t on_api_system_ota_status(httpd_req_t* req) {
 
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+    esp_app_desc_t next_desc;
+    const bool next_valid = next && esp_ota_get_partition_description(next, &next_desc) == ESP_OK;
+    const esp_app_desc_t* app_desc = esp_app_get_description();
 
     std::string json = "{";
     json += "\"running_label\":\"" + escape_json(running ? running->label : "?") + "\",";
     json += "\"running_name\":\"" + escape_json(running ? running->label : "?") + "\",";
     json += "\"next_label\":\"" + escape_json(next ? next->label : "?") + "\",";
     json += "\"next_name\":\"" + escape_json(next ? next->label : "?") + "\",";
-    json += "\"can_switch\":" + std::string(next ? "true" : "false") + ",";
-    json += "\"free_sketch_kb\":" + std::to_string(esp_get_free_heap_size() / 1024);
+    json += "\"fw_version\":\"" + escape_json(app_desc ? app_desc->version : "unknown") + "\",";
+    json += "\"can_switch\":" + std::string(next_valid ? "true" : "false") + ",";
+    json += "\"free_sketch_kb\":" + std::to_string(next ? next->size / 1024 : 0);
     json += "}";
     return send_json(req, json.c_str());
 }
 
-// POST /api/system/ota — Upload and verify OTA image (multipart/form-data with file).
-// Requires password authentication.
+// POST /api/system/ota — Stream a signed app image into the next OTA slot.
+// Accepts multipart/form-data (field "firmware", as sent by the portal) or a
+// raw application/octet-stream body. esp_ota_end() verifies the ESP-IDF app
+// signature; only after success is the new slot selected for the next boot.
 esp_err_t on_api_system_ota(httpd_req_t* req) {
     if (password_configured() && !session_valid(req)) {
         return send_error(req, 401, "unauthorized");
     }
 
-    // For simplicity, we accept raw binary upload (Content-Type: application/octet-stream)
-    // or multipart/form-data. Here we handle raw binary.
-    // The image should be a signed OTA image with manifest.
-
-    // Read the entire body (bounded by max OTA size ~ 3MB)
-    std::string body;
-    if (!read_body(req, body, 4 * 1024 * 1024)) {
-        return send_error(req, 400, "Failed to read OTA image");
+    char content_type[128] = {};
+    std::string boundary;
+    if (httpd_req_get_hdr_value_str(req, "Content-Type", content_type, sizeof(content_type)) == ESP_OK) {
+        std::string ct(content_type);
+        if (ct.rfind("multipart/form-data", 0) == 0) {
+            size_t pos = ct.find("boundary=");
+            if (pos != std::string::npos) {
+                boundary = ct.substr(pos + 9);
+                if (!boundary.empty() && boundary.front() == '"') {
+                    size_t end_quote = boundary.find('"', 1);
+                    if (end_quote != std::string::npos) boundary = boundary.substr(1, end_quote - 1);
+                }
+                while (!boundary.empty() && (boundary.back() == '\r' || boundary.back() == '\n')) {
+                    boundary.pop_back();
+                }
+            }
+        }
+    }
+    const bool multipart = !boundary.empty();
+    if (multipart) {
+        ESP_LOGI(kTag, "OTA upload: multipart/form-data (boundary len=%u)",
+                 static_cast<unsigned>(boundary.size()));
+    } else {
+        ESP_LOGI(kTag, "OTA upload: raw binary");
     }
 
-    // TODO: Parse multipart/form-data or raw binary
-    // For now, return not implemented
-    return send_error(req, 501, "OTA upload not yet implemented");
+    const esp_partition_t* update_part = esp_ota_get_next_update_partition(nullptr);
+    if (!update_part) {
+        return send_error(req, 500, "No OTA update partition available");
+    }
+    if (req->content_len > update_part->size) {
+        return send_error(req, 413, "OTA image exceeds update partition size");
+    }
+
+    OtaStreamWriter writer(update_part);
+    if (!writer.begin()) {
+        ESP_LOGE(kTag, "esp_ota_begin failed for %s", update_part->label);
+        return send_error(req, 500, "Failed to start OTA update");
+    }
+
+    std::unique_ptr<MultipartOtaParser> parser;
+    if (multipart) parser.reset(new MultipartOtaParser(boundary));
+
+    uint8_t* buf = static_cast<uint8_t*>(malloc(kOtaChunkSize));
+    if (!buf) {
+        writer.abort();
+        return send_error(req, 500, "Out of memory");
+    }
+
+    size_t remaining = req->content_len;
+    int empty_reads = 0;
+    bool ok = true;
+    std::string error;
+    while (remaining > 0) {
+        size_t to_read = std::min(kOtaChunkSize, remaining);
+        int recv_len = httpd_req_recv(req, reinterpret_cast<char*>(buf), to_read);
+        if (recv_len > 0) {
+            remaining -= static_cast<size_t>(recv_len);
+            empty_reads = 0;
+            if (parser) {
+                ok = parser->feed(writer, buf, static_cast<size_t>(recv_len), error);
+            } else {
+                ok = writer.write(buf, static_cast<size_t>(recv_len));
+                if (!ok) error = "OTA flash write failed";
+            }
+            if (!ok) break;
+        } else if (recv_len == 0) {
+            ok = false;
+            error = "Connection closed during OTA upload";
+            break;
+        } else {
+            if (++empty_reads > 50) {
+                ok = false;
+                error = "OTA receive timeout";
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+    free(buf);
+
+    if (ok && parser) ok = parser->finish(error);
+    if (!ok) {
+        writer.abort();
+        ESP_LOGE(kTag, "OTA stream failed: %s", error.c_str());
+        return send_error(req, 400, error.c_str());
+    }
+
+    esp_err_t err = writer.finish(); // ESP-IDF verifies image + signature here
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "esp_ota_end failed: %s", esp_err_to_name(err));
+        return send_error(req, 400, "OTA image or signature verification failed");
+    }
+
+    err = esp_ota_set_boot_partition(update_part);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "esp_ota_set_boot_partition failed: %s", esp_err_to_name(err));
+        return send_error(req, 500, "Failed to select updated OTA slot");
+    }
+
+    ESP_LOGI(kTag, "OTA image verified (%u bytes) and selected in %s, restarting...",
+             static_cast<unsigned>(writer.written()), update_part->label);
+    std::string json = "{\"ok\":true,\"restarting\":true,\"partition\":\"";
+    json += escape_json(update_part->label);
+    json += "\",\"bytes\":";
+    json += std::to_string(writer.written());
+    json += "}";
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, json.c_str(), json.size());
+    vTaskDelay(pdMS_TO_TICKS(150));
+    esp_restart();
+    return ESP_OK;
+}
+
+// POST /api/system/ota/switch — Boot from the other OTA slot.
+esp_err_t on_api_system_ota_switch(httpd_req_t* req) {
+    if (password_configured() && !session_valid(req)) {
+        return send_error(req, 401, "unauthorized");
+    }
+
+    std::string body;
+    read_body(req, body, 256);
+
+    const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+    esp_app_desc_t desc;
+    if (!next || esp_ota_get_partition_description(next, &desc) != ESP_OK) {
+        return send_error(req, 400, "No valid image in the other OTA slot");
+    }
+
+    esp_err_t err = esp_ota_set_boot_partition(next);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to switch to %s: %s", next->label, esp_err_to_name(err));
+        return send_error(req, 500, "Failed to switch OTA slot");
+    }
+
+    ESP_LOGW(kTag, "OTA slot switch to %s requested via API, restarting...", next->label);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+    return ESP_OK;
 }
 
 // POST /api/system/emergency — Switch to emergency firmware (factory partition).
@@ -949,6 +1213,18 @@ esp_err_t on_api_system_emergency(httpd_req_t* req) {
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
     return ESP_OK; // Never reached
+}
+
+// GET /reboot — portal "Перезагрузить плату" button.
+esp_err_t on_reboot(httpd_req_t* req) {
+    if (password_configured() && !session_valid(req)) {
+        return send_error(req, 401, "unauthorized");
+    }
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_send(req, "Restarting...", HTTPD_RESP_USE_STRLEN);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+    return ESP_OK;
 }
 
 // -------- WebSocket ------------------------------------------------------
@@ -1115,7 +1391,9 @@ int deye_web::WebServer::start(deye::Store* store, deye_config::IConfigStore* co
         // System maintenance endpoints (Stage 1: OTA, emergency switch)
         make_uri("/api/system/ota-status", HTTP_GET, on_api_system_ota_status),
         make_uri("/api/system/ota", HTTP_POST, on_api_system_ota),
+        make_uri("/api/system/ota/switch", HTTP_POST, on_api_system_ota_switch),
         make_uri("/api/system/emergency", HTTP_POST, on_api_system_emergency),
+        make_uri("/reboot", HTTP_GET, on_reboot),
     };
 
     for (const auto& h : handlers) {

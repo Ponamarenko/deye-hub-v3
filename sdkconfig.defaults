@@ -15,6 +15,19 @@ CONFIG_SPIRAM_IGNORE_NOTFOUND=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# Signed app images without hardware Secure Boot (no eFuses are programmed).
+# ESP-IDF verifies the signature block on OTA update in esp_ota_end().
+CONFIG_SECURE_BOOT=n
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+# Ephemeral CI key inside ignored build/ (never committed); ESP-IDF signs the
+# app image during idf.py build with this RSA-3072 v2 key.
+CONFIG_SECURE_BOOT_SIGNING_KEY="build/secure_boot_signing_key.pem"
+
+# Bootloader app rollback: new OTA image is confirmed after app self-check.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK=n
+
 # Component config
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y

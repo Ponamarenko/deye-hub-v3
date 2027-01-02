@@ -89,12 +89,23 @@ jobs:
         # Docker writes as root into the mounted volume, so the host runner
         # cannot create files inside build/ (Permission denied), and the second
         # fullclean wipes build/ anyway. release/ is not touched by fullclean.
+        # Ephemeral RSA-3072 v2 app signing key for both builds (gitignored,
+        # deleted at the end of this step; copied into ignored build/ per build
+        # for ESP-IDF to sign app images automatically). No eFuses / hardware
+        # Secure Boot are programmed.
+        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+          set -e
+          . /opt/esp/idf/export.sh
+          python -m espsecure generate_signing_key --version 2 --scheme rsa3072 /project/ota_signing_key.pem
+        '
+
         # Build main firmware (full: deye_core + inverter polling)
         docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
           idf.py fullclean >/dev/null 2>&1
+          cp /project/ota_signing_key.pem /project/build/secure_boot_signing_key.pem
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
           echo "=== Main firmware size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
@@ -107,6 +118,7 @@ jobs:
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
           idf.py fullclean >/dev/null 2>&1
+          cp /project/ota_signing_key.pem /project/build/secure_boot_signing_key.pem
           # Temporarily swap main.cpp with emergency version
           cp main/main.cpp main/main.cpp.backup
           cp main/main_emergency.cpp main/main.cpp
@@ -132,23 +144,32 @@ jobs:
         # they ship only inside USB_RECOVERY.zip, not as separate assets).
         cp build/bootloader/bootloader.bin release/bootloader.bin
         cp build/partition_table/partition-table.bin release/partition-table.bin
-        cp build/ota_data_initial.bin release/ota_data_initial.bin
+        # ESP-IDF's stock ota_data_initial.bin is all 0xFF and boots `factory`
+        # (emergency firmware). Generate a valid otadata sector selecting ota_0
+        # (seq=1, ESP_OTA_IMG_VALID, CRC32) so full.bin boots the main firmware.
+        python3 tools/ci/make_ota_data_initial.py --partitions partitions.csv \
+          --output release/ota_data_initial.bin
+
+        # Both app images were signed by ESP-IDF during idf.py build (RSA-3072 v2,
+        # no Secure Boot / eFuses); esp_ota_end() verifies this signature on OTA.
         # Full merged image at 0x0: bootloader + partition-table + ota_data + factory (emergency) + ota_0 (app).
         # Flash size from sdkconfig.defaults: 16 MB for N16R8.
         # Partition layout: factory@0x20000, ota_0@0x220000, ota_1@0x520000
-        # merge_bin and image_info run inside the IDF container: esptool is not installed on the host runner.
-        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+        # merge_bin, signature verification and image_info run inside the IDF container: esptool is not installed on the host runner.
+        docker run --rm -w /project -e VERSION -e OTA_SIGNING_KEY=/project/ota_signing_key.pem -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
           . /opt/esp/idf/export.sh
+          python -m espsecure verify_signature --version 2 --keyfile "$OTA_SIGNING_KEY" /project/release/app.bin
+          python -m espsecure verify_signature --version 2 --keyfile "$OTA_SIGNING_KEY" /project/release/emergency.bin
           python -m esptool --chip esp32s3 merge_bin -o "/project/release/deye-hub-v3-${VERSION}-full.bin" \
             --flash_mode dio --flash_freq 40m --flash_size 16MB \
             0x0 /project/build/bootloader/bootloader.bin \
             0x8000 /project/build/partition_table/partition-table.bin \
-            0xf000 /project/build/ota_data_initial.bin \
+            0xf000 /project/release/ota_data_initial.bin \
             0x20000 /project/release/emergency.bin \
             0x220000 /project/release/app.bin
-          # Validate full.bin (D11.8.2, D11.8.3): factory slot size from partitions.csv,
-          # flash size code = 16 MB in header, all partitions fit 16 MB, esptool image_info.
+          # Validate full.bin (D11.8.2, D11.8.3, Wave 1): otadata->ota_0, signed apps,
+          # flash size code = 16 MB, all partitions fit 16 MB, esptool image_info.
           python /project/tools/ci/validate_full_bin.py
         '
 
@@ -168,6 +189,7 @@ jobs:
         EOF
         python3 tools/ci/make_usb_recovery.py
 
+        rm -f ota_signing_key.pem
         echo "=== release dir on host after docker ==="
         ls -la release/
 
