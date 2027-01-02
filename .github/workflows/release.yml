@@ -94,10 +94,9 @@ jobs:
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
           echo "=== Main firmware size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
+          # Save main binary BEFORE emergency build (second docker run does fullclean)
+          cp /project/build/deye_hub_v3.bin /project/build/deye_hub_v3_main.bin
         '
-
-        # Save main binary BEFORE emergency build (second docker run does fullclean)
-        cp build/deye_hub_v3.bin build/deye_hub_v3_main.bin
 
         # Build emergency firmware (factory partition at 0x20000) - minimal: Wi-Fi only, no inverter polling
         docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
