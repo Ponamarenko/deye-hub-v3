@@ -81,9 +81,9 @@ add_executable(test_rollback_decision test_rollback_decision.cpp
 target_include_directories(test_rollback_decision PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core)
 target_link_libraries(test_rollback_decision gtest gtest_main)
-target_include_directories(test_wifi_provisioning test_rollback_decision test_rollback_decision PRIVATE
+target_include_directories(test_wifi_provisioning PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../../components/deye_core)
-target_link_libraries(test_wifi_provisioning test_rollback_decision test_rollback_decision gtest gtest_main)
+target_link_libraries(test_wifi_provisioning gtest gtest_main)
 
 add_executable(test_scheduler test_scheduler.cpp ${SCHEDULER_SOURCES})
 target_link_libraries(test_scheduler gtest gtest_main)
