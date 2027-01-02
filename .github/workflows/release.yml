@@ -84,28 +84,29 @@ jobs:
     - name: Build ESP32-S3 main firmware and emergency firmware
       env:
         VERSION: ${{ needs.validate-tag.outputs.version }}
+        # RSA-3072 v2 app signing key — must be set in GitHub repository
+        # Settings > Secrets and variables > Actions as OTA_SIGNING_KEY.
+        # Release fails if the secret is missing (no ephemeral key in release).
+        OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
       run: |
-        # Both binaries are saved into release/ from INSIDE the container:
-        # Docker writes as root into the mounted volume, so the host runner
-        # cannot create files inside build/ (Permission denied), and the second
-        # fullclean wipes build/ anyway. release/ is not touched by fullclean.
-        # Ephemeral RSA-3072 v2 app signing key for both builds (gitignored,
-        # deleted at the end of this step; copied into ignored build/ per build
-        # for ESP-IDF to sign app images automatically). No eFuses / hardware
-        # Secure Boot are programmed.
-        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
-          set -e
-          . /opt/esp/idf/export.sh
-          python -m espsecure generate_signing_key --version 2 --scheme rsa3072 /project/ota_signing_key.pem
-        '
+        # Fail fast if the signing key secret is missing.
+        if [ -z "$OTA_SIGNING_KEY" ]; then
+          echo "ERROR: GitHub secret OTA_SIGNING_KEY is not set."
+          echo "Create an RSA-3072 v2 key (see Windows instructions) and add it as"
+          echo "repository secret OTA_SIGNING_KEY, then retry the release."
+          exit 1
+        fi
+
+        # Write the signing key to a file inside the runner (not committed).
+        echo "$OTA_SIGNING_KEY" > /project/ota_signing_key.pem
 
         # Build main firmware (full: deye_core + inverter polling)
-        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+        docker run --rm -w /project -e VERSION -e OTA_SIGNING_KEY=/project/ota_signing_key.pem -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
           idf.py fullclean >/dev/null 2>&1
-          cp /project/ota_signing_key.pem /project/build/secure_boot_signing_key.pem
+          cp "$OTA_SIGNING_KEY" /project/build/secure_boot_signing_key.pem
           idf.py build >/project/build/firmware_build.log 2>&1 || { cat /project/build/firmware_build.log; exit 1; }
           echo "=== Main firmware size ==="
           idf.py size | tee /project/release/IDF_SIZE.txt
@@ -113,12 +114,12 @@ jobs:
         '
 
         # Build emergency firmware (factory partition at 0x20000) - minimal: Wi-Fi only, no inverter polling
-        docker run --rm -w /project -e VERSION -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
+        docker run --rm -w /project -e VERSION -e OTA_SIGNING_KEY=/project/ota_signing_key.pem -v "$(pwd):/project" espressif/idf:v5.3.2 bash -c '
           set -e
           . /opt/esp/idf/export.sh
           idf.py set-target esp32s3 >/dev/null 2>&1
           idf.py fullclean >/dev/null 2>&1
-          cp /project/ota_signing_key.pem /project/build/secure_boot_signing_key.pem
+          cp "$OTA_SIGNING_KEY" /project/build/secure_boot_signing_key.pem
           # Temporarily swap main.cpp with emergency version
           cp main/main.cpp main/main.cpp.backup
           cp main/main_emergency.cpp main/main.cpp
@@ -141,7 +142,8 @@ jobs:
         echo "Main and emergency binaries are different (OK)."
 
         # Copy build outputs into release/ (unversioned intermediate files;
-        # they ship only inside USB_RECOVERY.zip, not as separate assets).
+        # they ship only inside USB_RECOVERY.zip, not as separate assets,
+        # except app.bin which is published as its own release asset).
         cp build/bootloader/bootloader.bin release/bootloader.bin
         cp build/partition_table/partition-table.bin release/partition-table.bin
         # ESP-IDF's stock ota_data_initial.bin is all 0xFF and boots `factory`
@@ -149,6 +151,9 @@ jobs:
         # (seq=1, ESP_OTA_IMG_VALID, CRC32) so full.bin boots the main firmware.
         python3 tools/ci/make_ota_data_initial.py --partitions partitions.csv \
           --output release/ota_data_initial.bin
+
+        # Versioned main app binary as a separate release asset (Wave 1 item 4).
+        cp release/app.bin "release/deye-hub-v3-${VERSION}-app.bin"
 
         # Both app images were signed by ESP-IDF during idf.py build (RSA-3072 v2,
         # no Secure Boot / eFuses); esp_ota_end() verifies this signature on OTA.
@@ -189,7 +194,8 @@ jobs:
         EOF
         python3 tools/ci/make_usb_recovery.py
 
-        rm -f ota_signing_key.pem
+        # Remove the signing key file from the runner (never committed).
+        rm -f /project/ota_signing_key.pem
         echo "=== release dir on host after docker ==="
         ls -la release/
 
@@ -254,14 +260,15 @@ jobs:
         lines.append("> Основная прошивка загружается в `ota_0` (адрес `0x220000`, 3 МБ) или `ota_1` (адрес `0x520000`, 3 МБ).")
         lines.append("> Выбор активного раздела управляется `otadata` (адрес `0xF000`).")
         lines.append("")
-        lines.append("## Ассеты релиза (ровно 6 файлов)")
+        lines.append("## Ассеты релиза (ровно 7 файлов)")
         lines.append("")
         lines.append("1. `deye-hub-v3-" + version + "-full.bin` — полный образ, адрес `0x0`")
-        lines.append("2. `bootloader.bin` — адрес `0x0`")
-        lines.append("3. `partition-table.bin` — адрес `0x8000`")
-        lines.append("4. `USB_RECOVERY.zip` — `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `emergency.bin`, `app.bin`, `ADDRESSES.txt`")
-        lines.append("5. `deye-hub-v3-" + version + "-src.tar.gz` — исходники")
-        lines.append("6. `FLASH_RU.md` — эта инструкция")
+        lines.append("2. `deye-hub-v3-" + version + "-app.bin` — основное приложение (OTA слот ota_0)")
+        lines.append("3. `bootloader.bin` — адрес `0x0`")
+        lines.append("4. `partition-table.bin` — адрес `0x8000`")
+        lines.append("5. `USB_RECOVERY.zip` — `bootloader.bin`, `partition-table.bin`, `ota_data_initial.bin`, `emergency.bin`, `app.bin`, `ADDRESSES.txt`")
+        lines.append("6. `deye-hub-v3-" + version + "-src.tar.gz` — исходники")
+        lines.append("7. `FLASH_RU.md` — эта инструкция")
         lines.append("")
         lines.append("## Способ 1 (рекомендуется): один файл, адрес 0x0")
         lines.append("")
@@ -343,13 +350,14 @@ jobs:
         # Checksums appended after assets are uploaded (in create-release job).
         echo "FLASH_RU.md header generated."
 
-    - name: Keep only the 6 required release assets
+    - name: Keep only the required release assets (7)
       run: |
         VERSION="${{ needs.validate-tag.outputs.version }}"
-        # app.bin, emergency.bin, ota_data_initial.bin and IDF_SIZE.txt are intermediate
+        # emergency.bin, ota_data_initial.bin and IDF_SIZE.txt are intermediate
         # build outputs; they ship only inside USB_RECOVERY.zip, not as
-        # separate assets (D11: exactly 6 files).
-        rm -f release/app.bin release/emergency.bin release/ota_data_initial.bin release/IDF_SIZE.txt
+        # separate assets. app.bin IS published as a separate asset
+        # (deye-hub-v3-<version>-app.bin), the raw main application image.
+        rm -f release/emergency.bin release/ota_data_initial.bin release/IDF_SIZE.txt
         echo "Remaining assets:"
         ls -1 release/
 
@@ -374,11 +382,12 @@ jobs:
         name: release-artifacts
         path: release/
 
-    - name: Validate exactly 6 release assets
+    - name: Validate exactly 7 release assets
       run: |
         VERSION="${{ needs.validate-tag.outputs.version }}"
         REQUIRED=( \
           "deye-hub-v3-${VERSION}-full.bin" \
+          "deye-hub-v3-${VERSION}-app.bin" \
           "bootloader.bin" \
           "partition-table.bin" \
           "USB_RECOVERY.zip" \
@@ -386,8 +395,8 @@ jobs:
           "FLASH_RU.md" \
         )
         FOUND=$(ls -1 release/ | wc -l)
-        if [ "$FOUND" -ne 6 ]; then
-          echo "ERROR: expected 6 release assets, found $FOUND:"
+        if [ "$FOUND" -ne 7 ]; then
+          echo "ERROR: expected 7 release assets, found $FOUND:"
           ls -1 release/
           exit 1
         fi
@@ -398,13 +407,13 @@ jobs:
             exit 1
           fi
         done
-        echo "All 6 required assets present."
+        echo "All 7 required assets present."
 
     - name: Append SHA-256 checksums to FLASH_RU.md
       env:
         VERSION: ${{ needs.validate-tag.outputs.version }}
       run: |
-        (cd release && for f in "deye-hub-v3-${VERSION}-full.bin" bootloader.bin partition-table.bin USB_RECOVERY.zip "deye-hub-v3-${VERSION}-src.tar.gz"; do
+        (cd release && for f in "deye-hub-v3-${VERSION}-full.bin" "deye-hub-v3-${VERSION}-app.bin" bootloader.bin partition-table.bin USB_RECOVERY.zip "deye-hub-v3-${VERSION}-src.tar.gz"; do
           sha256sum "$f" | awk '{print "| `"$f"` | "$1" |"}'
         done) >> release/FLASH_RU.md
         cat release/FLASH_RU.md

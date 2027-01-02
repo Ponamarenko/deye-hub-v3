@@ -64,6 +64,28 @@ jobs:
           exit 1
         fi
 
+    - name: Check main firmware is not a copy of emergency firmware
+      run: |
+        if cmp -s main/main.cpp main/main_emergency.cpp; then
+          echo "ERROR: main/main.cpp is identical to main/main_emergency.cpp"
+          echo "Main firmware must contain inverter polling, scheduler and transport."
+          exit 1
+        fi
+        echo "main.cpp differs from main_emergency.cpp (OK)."
+
+    - name: Check main firmware contains inverter polling and rollback confirmation
+      run: |
+        if ! grep -q "solarman_v5_link\|SolarmanV5Link" main/main.cpp; then
+          echo "ERROR: main/main.cpp does not reference SolarmanV5Link (inverter polling)"
+          exit 1
+        fi
+        if ! grep -q "esp_ota_mark_app_valid_cancel_rollback" main/main.cpp; then
+          echo "ERROR: main/main.cpp does not call esp_ota_mark_app_valid_cancel_rollback()"
+          echo "(Wave 1 item 4: rollback confirmation after startup self-check)"
+          exit 1
+        fi
+        echo "Main firmware contains inverter polling and rollback confirmation (OK)."
+
     - name: Check version consistency
       run: |
         VERSION_FILE=$(cat version.txt)
